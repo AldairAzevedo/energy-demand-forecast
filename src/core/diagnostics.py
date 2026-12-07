@@ -1,5 +1,6 @@
 """Diagnóstico puro de aprendizado (Treino vs. Teste) e mapa de acertos/erros."""
 
+import math
 from typing import Any, Dict, List, Tuple
 
 import numpy as np
@@ -12,13 +13,18 @@ DAY_PERIODS: Tuple[Tuple[str, int, int], ...] = (
 )
 
 SELECTION_CRITERIA: Dict[str, str] = {
-    "multi_criteria": "🏆 Multi-Critério Zenodo (Acurácia + Equilíbrio + Velocidade)",
+    "accuracy_first": "🎯 Maior Acurácia (Menor RMSE / MAE)",
+    "multi_criteria": "⚖️ Multi-Critério Oficial Zenodo (Acurácia + Desempenho + Energia)",
 }
 
 CRITERION_DESCRIPTIONS: Dict[str, str] = {
+    "accuracy_first": (
+        "Elege o modelo que mais se aproxima do consumo real medido no gráfico "
+        "(menor RMSE, desempate por menor MAE e maior R²)."
+    ),
     "multi_criteria": (
-        "Combina acurácia no teste (RMSE + MAE + R² = 80%), equilíbrio Treino-Teste (15%) "
-        "e velocidade de execução (5%) em uma nota de 0 a 100."
+        "Avalia os 3 pilares oficiais Zenodo 2025: Acurácia Preditiva (85%: RMSE + MAE + R²), "
+        "Desempenho Computacional (7,5%: tempo) e Eficiência Energética (7,5%: mWh de CPU)."
     ),
 }
 
@@ -37,46 +43,48 @@ def compute_multi_criteria_score(
     train_metrics: Dict[str, Any],
     mean_ref_power_w: float = 2000.0,
 ) -> float:
-    """Calcula nota composta (0 a 100) alinhada à avaliação multi-critério Zenodo 2025."""
+    """Calcula nota composta (0 a 100) pelos 3 pilares Zenodo: Acurácia, Tempo e Energia."""
+    _ = train_metrics
     ref_power = max(float(mean_ref_power_w), 1.0)
     rmse = float(test_metrics.get("rmse", ref_power))
     mae = float(test_metrics.get("mae", ref_power))
     test_r2 = float(test_metrics.get("r2", 0.0))
     runtime_ms = max(float(test_metrics.get("runtime_ms", 0.0)), 0.0)
-
-    train_r2 = float(train_metrics.get("r2", test_r2))
-    gap_pct = max(0.0, (train_r2 - test_r2) * 100.0)
+    energy_mwh = max(float(test_metrics.get("energy_mwh", 0.0)), 0.0)
 
     acc_rmse = max(0.0, 1.0 - rmse / (0.6 * ref_power))
     acc_mae = max(0.0, 1.0 - mae / (0.5 * ref_power))
     acc_r2 = max(0.0, min(1.0, test_r2))
     accuracy_score = 0.50 * acc_rmse + 0.35 * acc_mae + 0.15 * acc_r2
 
-    underfit_penalty = 1.0 if test_r2 >= 0.70 else max(0.0, test_r2 / 0.70)
-    excess_gap = max(0.0, gap_pct - 6.0)
-    generalization_score = max(0.0, 1.0 - excess_gap / 14.0) * underfit_penalty
-    speed_score = 1.0 / (1.0 + runtime_ms / 5000.0)
+    speed_score = 1.0 / (1.0 + math.log10(1.0 + runtime_ms / 100.0) / 3.0)
+    energy_score = 1.0 / (1.0 + math.log10(1.0 + energy_mwh * 10.0) / 3.0)
 
-    total = 100.0 * (0.80 * accuracy_score + 0.15 * generalization_score + 0.05 * speed_score)
+    total = 100.0 * (0.85 * accuracy_score + 0.075 * speed_score + 0.075 * energy_score)
     return round(max(0.0, min(100.0, total)), 2)
 
 
 def criterion_rank_key(
     model_entry: Dict[str, Any],
     criterion: str = "multi_criteria",
-) -> Tuple[float, float]:
-    """Retorna tupla de ordenação (menor = melhor) pelo Multi-Critério oficial Zenodo."""
-    _ = criterion
+) -> Tuple[float, float, float]:
+    """Retorna tupla de ordenação (menor = melhor) conforme o critério escolhido."""
     metrics = model_entry.get("metrics", {})
     train_metrics = model_entry.get("train_metrics", {})
     rmse = float(metrics.get("rmse", float("inf")))
+    mae = float(metrics.get("mae", float("inf")))
+    r2_val = float(metrics.get("r2", -1.0))
+
+    if criterion == "accuracy_first":
+        return (rmse, mae, -r2_val)
+
     score = float(
         metrics.get(
             "multi_criteria_score",
             compute_multi_criteria_score(metrics, train_metrics),
         )
     )
-    return (-score, rmse)
+    return (-score, rmse, mae)
 
 
 def rank_benchmarking_models(

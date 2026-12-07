@@ -29,11 +29,17 @@ from src.core.parameter_schema import (
     sanitize_model_config,
 )
 from src.pipelines.cycle_manager import CycleManager
+from src.pipelines.tuner import HyperparameterTuner
 from src.utils.experiment_db import ExperimentDatabase
 
 PRESET_LAGS: List[int] = [1, 2, 3, 4, 6, 8, 12, 24, 48, 72, 96, 120, 144, 168, 336]
 PRESET_ROLL_MEANS: List[int] = [3, 6, 12, 24, 48, 72, 168]
 PRESET_ROLL_STDS: List[int] = [6, 12, 24, 48, 168]
+
+_COL_SCORE = "Nota Multi-Critério"
+_COL_TRAIN_RMSE = "RMSE Treino (W)"
+_COL_TEST_RMSE = "RMSE Teste (W)"
+_COL_DIAG = "Diagnóstico"
 
 
 def _get_ui_version() -> int:
@@ -103,17 +109,13 @@ def _run_pipeline_action(
     return f"{message} (`{run_id}`)"
 
 
-def _dispatch_pending_action(
+def _dispatch_reset_action(
     manager: CycleManager,
     action_type: str,
     payload: Dict[str, Any],
-) -> str:
-    criterion = str(payload.get("criterion", "multi_criteria"))
-    scenario = sanitize_scenario(payload.get("scenario"))
-
-    if action_type == "train_configs":
-        return _run_pipeline_action(manager, payload["configs"], str(payload["message"]))
-
+    criterion: str,
+    scenario: str,
+) -> Optional[str]:
     if action_type == "reset_one":
         model_key = str(payload["model_key"])
         res = manager.db.reset_model_to_best(
@@ -133,7 +135,7 @@ def _dispatch_pending_action(
         restored = manager.db.reset_to_factory_defaults(evaluation_scenario=scenario)
         _bump_ui_version()
         return _run_pipeline_action(
-            manager, restored, "🔄 Parâmetros padrão iniciais restaurados para os 3 modelos!"
+            manager, restored, "🔄 Parâmetros padrão iniciais restaurados para os modelos!"
         )
 
     if action_type == "restore_run":
@@ -143,6 +145,25 @@ def _dispatch_pending_action(
         return _run_pipeline_action(
             manager, restored, f"⏪ Parâmetros da rodada `{chosen_run}` carregados!"
         )
+    return None
+
+
+def _dispatch_pending_action(
+    manager: CycleManager,
+    action_type: str,
+    payload: Dict[str, Any],
+) -> str:
+    criterion = str(payload.get("criterion", "accuracy_first"))
+    if criterion not in SELECTION_CRITERIA:
+        criterion = "accuracy_first"
+    scenario = sanitize_scenario(payload.get("scenario"))
+
+    if action_type == "train_configs":
+        return _run_pipeline_action(manager, payload["configs"], str(payload["message"]))
+
+    reset_msg = _dispatch_reset_action(manager, action_type, payload, criterion, scenario)
+    if reset_msg is not None:
+        return reset_msg
 
     if action_type == "switch_scenario":
         configs = manager.db.load_active_configs()
@@ -164,11 +185,23 @@ def _dispatch_pending_action(
             configs[key]["split"]["evaluation_scenario"] = scenario
         saved = manager.db.save_active_configs(configs)
         _bump_ui_version()
-        state_lbl = (
-            f"Temperatura={'ON' if use_temp else 'OFF'} · " f"Solar FV={'ON' if use_gen else 'OFF'}"
-        )
+        temp_st = "ON" if use_temp else "OFF"
+        gen_st = "ON" if use_gen else "OFF"
+        state_lbl = f"Temperatura={temp_st} · Solar FV={gen_st}"
         return _run_pipeline_action(
             manager, saved, f"🎛️ Covariáveis atualizadas no gráfico ({state_lbl})!"
+        )
+
+    if action_type == "auto_tune":
+        base_configs = payload.get("configs") or manager.db.load_active_configs()
+        tuner = HyperparameterTuner(manager.pipeline)
+        tune_res = tuner.tune_all(base_configs, n_iter=12, callback=_terminal_log_callback)
+        saved = manager.db.save_active_configs(tune_res["tuned_configs"])
+        _bump_ui_version()
+        return _run_pipeline_action(
+            manager,
+            saved,
+            f"🎯 Auto-Ajuste Fino (TimeSeriesSplit) concluído em {tune_res['elapsed_ms']:.0f} ms!",
         )
 
     res = manager.compact_to_champion(callback=_terminal_log_callback, export_figure=False)
@@ -224,13 +257,13 @@ def _build_learning_summary_rows(bench: Dict[str, Any]) -> List[Dict[str, Any]]:
                 "Modelo": charts_module.MODEL_UI_META.get(key, {}).get(
                     "short", info.get("name", key)
                 ),
-                "Nota Multi-Critério": f"{te.get('multi_criteria_score', 0.0):.1f}/100",
-                "RMSE Treino (W)": tr.get("rmse", "-"),
-                "RMSE Teste (W)": te.get("rmse", "-"),
+                _COL_SCORE: f"{te.get('multi_criteria_score', 0.0):.1f}/100",
+                _COL_TRAIN_RMSE: tr.get("rmse", "-"),
+                _COL_TEST_RMSE: te.get("rmse", "-"),
                 "R² Treino": f"{float(tr.get('r2', 0.0)) * 100:.1f}%",
                 "R² Teste": f"{float(te.get('r2', 0.0)) * 100:.1f}%",
                 "Acerto ≤ 200 W": f"{err.get('hit_rate_200w_pct', 0.0):.1f}%",
-                "Diagnóstico": diag.get("status", "-"),
+                _COL_DIAG: diag.get("status", "-"),
             }
         )
     return rows
@@ -285,6 +318,38 @@ def _render_diagnostics_tab(zenodo_data: Dict[str, Any]) -> None:
             if worst_cases:
                 components_module.render_explained_dataframe(pd.DataFrame(worst_cases))
 
+    ens_weights = bench.get("Ensemble_Stacking", {}).get("ensemble_weights")
+    tft_xai = bench.get("TFT_Temporal", {}).get("neural_xai", {})
+    if ens_weights or tft_xai.get("top_features"):
+        with st.expander("🧠 Interpretabilidade (XAI): Pesos do Ensemble & Atenção do TFT"):
+            c_x1, c_x2 = st.columns(2)
+            with c_x1:
+                if ens_weights:
+                    st.markdown("**⚖️ Participação no Ensemble Stacking**")
+                    df_w = pd.DataFrame(
+                        [
+                            {
+                                "Modelo Base": MODEL_DISPLAY_NAMES.get(k, k),
+                                "Peso (%)": round(v * 100.0, 1),
+                            }
+                            for k, v in ens_weights.items()
+                        ]
+                    )
+                    components_module.render_explained_dataframe(df_w)
+            with c_x2:
+                if tft_xai.get("top_features"):
+                    st.markdown("**🎯 Top Variáveis Selecionadas pelo TFT**")
+                    df_tft = pd.DataFrame(
+                        [
+                            {
+                                "Atributo": item["feature"],
+                                "Importância (%)": round(item["weight"] * 100.0, 1),
+                            }
+                            for item in tft_xai["top_features"]
+                        ]
+                    )
+                    components_module.render_explained_dataframe(df_tft)
+
 
 def _render_essential_hyperparams(
     model_key: str,
@@ -303,7 +368,7 @@ def _render_essential_hyperparams(
         st.caption("Impede pesos exagerados nas variáveis; valores maiores suavizam a previsão.")
         return {"alpha": alpha}
 
-    if model_key == "Random_Forest":
+    if model_key in ("Random_Forest", "Extra_Trees"):
         n_est = st.number_input(
             "Nº de Árvores (n_estimators)",
             min_value=10,
@@ -330,6 +395,112 @@ def _render_essential_hyperparams(
             "n_estimators": n_est,
             "max_depth": max_d,
             "min_samples_leaf": int(hp.get("min_samples_leaf", 1)),
+        }
+
+    if model_key in ("LSTM_Temporal", "TFT_Temporal"):
+        seq_len = st.number_input(
+            "Janela Sequencial (seq_len horas)",
+            min_value=4,
+            max_value=72,
+            value=int(hp.get("seq_len", 24)),
+            step=4,
+            key=f"hp_seq_{model_key}_{ver}",
+        )
+        hidden = st.number_input(
+            "Neurônios Ocultos (hidden_size)",
+            min_value=16,
+            max_value=128,
+            value=int(hp.get("hidden_size", 48)),
+            step=8,
+            key=f"hp_hid_{model_key}_{ver}",
+        )
+        epochs = st.number_input(
+            "Épocas Máximas (epochs)",
+            min_value=5,
+            max_value=100,
+            value=int(hp.get("epochs", 25)),
+            step=5,
+            key=f"hp_ep_{model_key}_{ver}",
+        )
+        lr_nn = st.number_input(
+            "Taxa de Aprendizado (learning_rate)",
+            min_value=0.0005,
+            max_value=0.05,
+            value=float(hp.get("learning_rate", 0.003)),
+            step=0.0005,
+            format="%.4f",
+            key=f"hp_lrnn_{model_key}_{ver}",
+        )
+        out: Dict[str, Any] = {
+            "seq_len": seq_len,
+            "hidden_size": hidden,
+            "dropout": float(hp.get("dropout", 0.15)),
+            "epochs": epochs,
+            "learning_rate": lr_nn,
+        }
+        if model_key == "LSTM_Temporal":
+            out["num_layers"] = st.number_input(
+                "Camadas LSTM (num_layers)",
+                min_value=1,
+                max_value=3,
+                value=int(hp.get("num_layers", 1)),
+                step=1,
+                key=f"hp_nl_{model_key}_{ver}",
+            )
+        else:
+            out["num_heads"] = st.number_input(
+                "Cabeças de Atenção (num_heads)",
+                min_value=1,
+                max_value=8,
+                value=int(hp.get("num_heads", 4)),
+                step=1,
+                key=f"hp_nh_{model_key}_{ver}",
+            )
+        return out
+
+    if model_key == "Ensemble_Stacking":
+        strat = st.selectbox(
+            "Estratégia de Combinação",
+            options=["context_stacking", "weighted_blend"],
+            index=0 if str(hp.get("strategy", "context_stacking")) == "context_stacking" else 1,
+            format_func=lambda s: (
+                "Context-Aware Stacking (Ridge + Hora)"
+                if s == "context_stacking"
+                else "Weighted Blending (Pesos OOF SLSQP)"
+            ),
+            key=f"hp_strat_{model_key}_{ver}",
+        )
+        st.caption("Combina predições out-of-fold (TimeSeriesSplit) sem vazamento de dados.")
+        meta_alpha = st.number_input(
+            "Regularização do Meta-Modelo (meta_alpha)",
+            min_value=0.01,
+            max_value=1000.0,
+            value=float(hp.get("meta_alpha", 1.0)),
+            step=0.5,
+            key=f"hp_malpha_{model_key}_{ver}",
+        )
+        cv_splits = st.number_input(
+            "Folds Temporais OOF (cv_splits)",
+            min_value=2,
+            max_value=6,
+            value=int(hp.get("cv_splits", 4)),
+            step=1,
+            key=f"hp_cv_{model_key}_{ver}",
+        )
+        include_neural = st.checkbox(
+            "Incluir LSTM & TFT no Ensemble (include_neural)",
+            value=bool(hp.get("include_neural", False)),
+            key=f"hp_inc_nn_{model_key}_{ver}",
+            help=(
+                "Combina também as redes neurais LSTM e TFT dentro do Stacking OOF. "
+                "Aumenta o tempo de treino em CPU."
+            ),
+        )
+        return {
+            "strategy": strat,
+            "meta_alpha": meta_alpha,
+            "cv_splits": cv_splits,
+            "include_neural": include_neural,
         }
 
     max_iter = st.number_input(
@@ -416,7 +587,7 @@ def _render_advanced_tuning_expander(
         st.caption("Trava a reprodutibilidade matemática de árvores aleatórias.")
 
         hp_updated = dict(hp_base)
-        if model_key == "Random_Forest":
+        if model_key in ("Random_Forest", "Extra_Trees"):
             hp_updated["min_samples_leaf"] = st.number_input(
                 "Mínimo de Amostras por Folha (min_samples_leaf)",
                 min_value=1,
@@ -531,6 +702,22 @@ def _render_model_form(
             "Leituras elétricas da hora passada (V e A), usadas sem vazamento da hora atual."
         )
 
+        use_thermal = st.checkbox(
+            "Inércia & Gradiente Térmico (ΔT 1h, média 6h, ΔT 24h)",
+            value=bool(feat.get("use_thermal_dynamics", True)),
+            key=f"dom_thermal_{model_key}_{ver}",
+            disabled=not use_temp,
+        )
+        st.caption("Captura aquecimento/resfriamento e inércia térmica do edifício via temp_c.")
+
+        use_intraday = st.checkbox(
+            "Tendência Intra-Hora (5 min t-1 + rampa)",
+            value=bool(feat.get("use_intraday_slope", True)),
+            key=f"dom_intraday_{model_key}_{ver}",
+            disabled=not supports_gen,
+        )
+        st.caption("Último patamar de 5 min e inclinação da hora t-1 (antecipa viradas de turno).")
+
         adv = _render_advanced_tuning_expander(model_key, feat, split, hp_main, ver)
 
         with st.expander("🧭 Guia Rápido: Hiperparâmetros de ML vs. Covariáveis"):
@@ -548,8 +735,10 @@ def _render_model_form(
                 "use_cyclical_hour": use_cyc,
                 "use_raw_hour": adv["use_raw_hour"],
                 "use_temperature": use_temp,
+                "use_thermal_dynamics": use_thermal,
                 "use_generation": use_gen,
                 "use_electrical_lags": use_elec,
+                "use_intraday_slope": use_intraday,
             },
             "split": {
                 "evaluation_scenario": active_scenario,
@@ -570,14 +759,14 @@ def _render_lab_actions(
     active_scenario: str,
 ) -> None:
     st.markdown("---")
-    b1, b2, b3, b4 = st.columns([1.2, 1.0, 1.0, 1.0])
-    with b1:
+    b_run1, b_run2 = st.columns([1.2, 1.0])
+    with b_run1:
         if st.button(
             "🚀 Salvar & Treinar Modelos",
             type="primary",
             width="stretch",
             key="btn_lab_train",
-            help="Salva os hiperparâmetros e covariáveis, treina os 3 modelos e atualiza gráficos.",
+            help="Salva hiperparâmetros e covariáveis, treina os modelos e atualiza gráficos.",
         ):
             model_label = MODEL_DISPLAY_NAMES[selected_model]
             queue_lab_action(
@@ -588,12 +777,29 @@ def _render_lab_actions(
                     "message": f"✅ Hiperparâmetros aplicados para {model_label}.",
                 },
             )
-    with b2:
+    with b_run2:
+        if st.button(
+            "🎯 Auto-Ajuste Fino (TimeSeriesSplit)",
+            width="stretch",
+            key="btn_lab_autotune",
+            help=(
+                "Busca automaticamente melhores hiperparâmetros usando validação "
+                "TimeSeriesSplit (Zero Data Leakage) exclusivamente nos dados de treino."
+            ),
+        ):
+            queue_lab_action(
+                "auto_tune",
+                "Executando Auto-Ajuste Fino (TimeSeriesSplit) nos modelos tabulares...",
+                {"configs": edited_configs, "scenario": active_scenario},
+            )
+
+    r1, r2, r3 = st.columns(3)
+    with r1:
         st.button(
             "🏆 Melhor Deste Modelo",
             width="stretch",
             key="btn_lab_reset_one",
-            help="Restaura o campeão Multi-Critério deste modelo no cenário atual.",
+            help="Restaura o campeão deste modelo no cenário atual.",
             on_click=stage_lab_action,
             args=(
                 "reset_one",
@@ -605,25 +811,25 @@ def _render_lab_actions(
                 },
             ),
         )
-    with b3:
+    with r2:
         st.button(
             "🏆 Melhores de TODOS",
             width="stretch",
             key="btn_lab_reset_all",
-            help="Restaura os 3 modelos para seus respectivos campeões do cenário atual.",
+            help="Restaura todos os modelos para seus respectivos campeões do cenário atual.",
             on_click=stage_lab_action,
             args=(
                 "reset_all",
-                "Restaurando os 3 Campeões Multi-Critério e recalculando previsão...",
+                "Restaurando todos os Campeões e recalculando previsão...",
                 {"criterion": criterion, "scenario": active_scenario},
             ),
         )
-    with b4:
+    with r3:
         st.button(
             "🔄 Padrão Inicial",
             width="stretch",
             key="btn_lab_reset_factory",
-            help="Volta os 3 modelos para os hiperparâmetros iniciais de fábrica (baseline).",
+            help="Volta todos os modelos para os hiperparâmetros iniciais de fábrica.",
             on_click=stage_lab_action,
             args=(
                 "reset_factory",
@@ -646,13 +852,12 @@ def _render_lab_tab(
     active_configs = manager.db.load_active_configs()
     ver = _get_ui_version()
 
-    c_sel, c_badge = st.columns([1.4, 1.0])
+    c_sel, c_badge = st.columns([1.2, 1.2])
     with c_sel:
-        selected_model = st.radio(
+        selected_model = st.selectbox(
             "1. Escolha o modelo que deseja configurar:",
             options=list(MODEL_KEYS),
             format_func=lambda k: MODEL_DISPLAY_NAMES[k],
-            horizontal=True,
             key="lab_selected_model",
         )
     with c_badge:
@@ -702,11 +907,11 @@ def _format_best_rows(champions_map: Dict[str, Any]) -> List[Dict[str, Any]]:
                 "Modelo": charts_module.MODEL_UI_META.get(key, {}).get(
                     "short", entry.get("display_name", key)
                 ),
-                "Nota Multi-Critério": f"{metrics.get('multi_criteria_score', 0.0):.1f}/100",
-                "RMSE Treino (W)": tr_metrics.get("rmse", "-"),
-                "RMSE Teste (W)": metrics.get("rmse", "-"),
+                _COL_SCORE: f"{metrics.get('multi_criteria_score', 0.0):.1f}/100",
+                _COL_TRAIN_RMSE: tr_metrics.get("rmse", "-"),
+                _COL_TEST_RMSE: metrics.get("rmse", "-"),
                 "MAE Teste (W)": metrics.get("mae", "-"),
-                "Diagnóstico": diag.get("status", "-"),
+                _COL_DIAG: diag.get("status", "-"),
                 "Lags (h)": str(feat.get("power_lags", [])),
                 "Nº Variáveis": entry.get("num_features", 0),
                 "Run ID": entry.get("run_id", "-"),
@@ -749,12 +954,12 @@ def _format_history_rows(runs: List[Dict[str, Any]], active_run_id: str) -> List
                     "Modelo": charts_module.MODEL_UI_META.get(key, {}).get(
                         "short", MODEL_DISPLAY_NAMES[key]
                     ),
-                    "Nota Multi-Critério": f"{metrics.get('multi_criteria_score', 0.0):.1f}/100",
-                    "RMSE Treino (W)": tr_metrics.get("rmse", "-"),
-                    "RMSE Teste (W)": metrics.get("rmse", "-"),
+                    _COL_SCORE: f"{metrics.get('multi_criteria_score', 0.0):.1f}/100",
+                    _COL_TRAIN_RMSE: tr_metrics.get("rmse", "-"),
+                    _COL_TEST_RMSE: metrics.get("rmse", "-"),
                     "Δ vs Anterior": _format_delta_label(m_info.get("delta_vs_prev_rmse_w")),
                     "Acerto ≤ 200 W": f"{err_diag.get('hit_rate_200w_pct', 0.0):.1f}%",
-                    "Diagnóstico": diag.get("status", "-"),
+                    _COL_DIAG: diag.get("status", "-"),
                     "Lags (h)": str(feat.get("power_lags", [])),
                     "Recorde?": "🏆 Sim" if m_info.get("new_record") else "Não",
                 }
@@ -839,7 +1044,7 @@ def render_research_workbench(
     """Renderiza a bancada de pesquisa organizada em 3 abas claras e sem poluição visual."""
     _ = root_dir
     st.markdown("---")
-    st.markdown("## 🔬 Bancada de Pesquisa & Experimentos")
+    st.markdown("## 🔬 3️⃣ Bancada de Pesquisa & Experimentos")
 
     feedback = st.session_state.pop("lab_feedback", None)
     if feedback:
@@ -848,7 +1053,9 @@ def render_research_workbench(
     if lab_err:
         st.error(lab_err)
 
-    criterion = "multi_criteria"
+    criterion = str(st.session_state.get("ranking_criterion", "accuracy_first"))
+    if criterion not in SELECTION_CRITERIA:
+        criterion = "accuracy_first"
     active_scenario = sanitize_scenario(zenodo_data.get("evaluation_scenario"))
     active_run_id = str(zenodo_data.get("active_run_id", "-"))
     st.caption(

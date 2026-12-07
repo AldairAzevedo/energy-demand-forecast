@@ -20,7 +20,7 @@ from src.core.parameter_schema import (
 )
 from src.utils.json_io import load_json, save_json
 
-SCHEMA_VERSION = "1.2.0"
+SCHEMA_VERSION = "1.3.0"
 MAX_HISTORY_RUNS = 200
 DEFAULT_CRITERION = "multi_criteria"
 
@@ -312,7 +312,10 @@ class ExperimentDatabase:
                 cands = [r for r in runs if key in r.get("models", {})]
                 if not cands:
                     continue
-                best_run = min(cands, key=lambda r: criterion_rank_key(r["models"][key], criterion))
+                best_run = min(
+                    cands,
+                    key=lambda r, mk=key, crit=criterion: criterion_rank_key(r["models"][mk], crit),
+                )
                 per_model[key] = self._build_champion_record(
                     key,
                     best_run["models"][key],

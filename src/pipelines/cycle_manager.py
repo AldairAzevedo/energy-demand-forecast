@@ -8,6 +8,8 @@ from src.pipelines.zenodo_pipeline import ZenodoPipeline
 from src.utils.experiment_db import ExperimentDatabase
 from src.utils.json_io import load_json, save_json
 
+_RESULTS_FILENAME = "zenodo_forecast_results.json"
+
 
 class CycleManager:
     """Orquestra a execução, histórico e validação de integridade do pipeline Zenodo."""
@@ -46,7 +48,7 @@ class CycleManager:
 
         record_summary = self.db.record_run(forecast_data, configs)
         forecast_data["active_run_id"] = record_summary["run_id"]
-        save_json(forecast_data, os.path.join(self.db_dir, "zenodo_forecast_results.json"))
+        save_json(forecast_data, os.path.join(self.db_dir, _RESULTS_FILENAME))
 
         log(f"[CycleManager] Experimento {record_summary['run_id']} salvo em data/db/.")
         if record_summary["new_records"]:
@@ -76,13 +78,13 @@ class CycleManager:
             callback=log,
         )
         forecast_data["active_run_id"] = "run_0001"
-        save_json(forecast_data, os.path.join(self.db_dir, "zenodo_forecast_results.json"))
+        save_json(forecast_data, os.path.join(self.db_dir, _RESULTS_FILENAME))
         return {"summary": summary, "forecast": forecast_data}
 
     def check_integrity(self) -> Dict[str, bool]:
         """Verifica a integridade do arquivo JSON principal gerado pelo pipeline."""
         output_files = [
-            "zenodo_forecast_results.json",
+            _RESULTS_FILENAME,
         ]
         status: Dict[str, bool] = {}
         for filename in output_files:

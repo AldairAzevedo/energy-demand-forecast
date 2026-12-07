@@ -3,7 +3,7 @@
 import importlib
 import os
 import sys
-from typing import Any, Dict
+from typing import Any, Dict, List, Tuple
 
 import pandas as pd
 import streamlit as st
@@ -44,11 +44,14 @@ def _reload_workspace_modules() -> None:
         importlib.reload(mod)
 
 
+_RESULTS_FILENAME = "zenodo_forecast_results.json"
+
+
 @st.cache_data(max_entries=4)
 def load_zenodo_results(base_path: str, file_sig: str = "0") -> Dict[str, Any]:
     """Carrega o JSON do pipeline Zenodo em cache, invalidando quando o arquivo muda."""
     _ = file_sig
-    fpath = os.path.join(base_path, "data", "db", "zenodo_forecast_results.json")
+    fpath = os.path.join(base_path, "data", "db", _RESULTS_FILENAME)
     return load_json(fpath) if os.path.exists(fpath) else {}
 
 
@@ -94,7 +97,9 @@ def _render_sidebar_downloads(root_dir: str) -> None:
             key="sidebar_load_downloads",
             help="Carrega os arquivos (PDF, PPTX, XLSX e JSON) apenas quando necessário.",
         ):
-            st.caption("Ative acima para liberar os botões de download (~5,5 MB).")
+            st.caption(
+                "Ative acima para liberar os downloads (~6 MB · PDF, PPTX, XLSX, JSON e MD)."
+            )
             return
 
         _render_download_item(
@@ -122,10 +127,16 @@ def _render_sidebar_downloads(root_dir: str) -> None:
             "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         )
         _render_download_item(
-            os.path.join(root_dir, "data", "db", "zenodo_forecast_results.json"),
+            os.path.join(root_dir, "data", "db", _RESULTS_FILENAME),
             "📋 Auditoria Zenodo (JSON)",
-            "zenodo_forecast_results.json",
+            _RESULTS_FILENAME,
             "application/json",
+        )
+        _render_download_item(
+            os.path.join(root_dir, "docs", "EVOLUCAO_METODOLOGIA.md"),
+            "📖 Metodologia & Evolução (MD)",
+            "EVOLUCAO_METODOLOGIA_PGENE585.md",
+            "text/markdown",
         )
 
 
@@ -237,35 +248,13 @@ def _render_chart_covariates_controls(
         )
 
 
-def _render_forecast_page(zenodo_data: Dict[str, Any], root_dir: str) -> None:
-    """Renderiza a página principal de previsão com hierarquia visual clara."""
-    st.title("⚡ Previsão de Consumo Elétrico — Smart Building (Zenodo 2025)")
-
-    active_scenario = forecasting_module.sanitize_scenario(zenodo_data.get("evaluation_scenario"))
-    active_run_id = str(zenodo_data.get("active_run_id", "-"))
-    scenario_label = forecasting_module.SCENARIO_LABELS[active_scenario]
-    cutoff_label = str(zenodo_data.get("cutoff_label", "Horizonte oficial 1h"))
-
-    components_module.render_active_status_strip(active_run_id, scenario_label, cutoff_label)
-    _render_scenario_bar(active_scenario, zenodo_data)
-
-    components_module.render_beginner_guide(
-        "<b>Como interpretar o gráfico com Ponto de Corte:</b> à esquerda da linha vermelha "
-        "está o <b>Contexto Pré-Corte</b> (passado recente que alimenta os lags); à direita "
-        "estão as previsões passo a passo (<b>1h à frente</b>) comparadas ao "
-        "<b>Consumo Real (linha violeta sólida)</b>.<br>"
-        "<b>Por que média horária (W)?</b> As medições de 5 minutos são agrupadas por hora "
-        "(padrão da competição), pois na física <b>Energia (Wh) = Potência Média (W) × 1 hora</b>."
-    )
-
+def _render_kpi_cards(
+    ranked_models: List[Tuple[str, Dict[str, Any]]],
+    zenodo_data: Dict[str, Any],
+    criterion: str,
+) -> None:
     palette = charts_module.COLOR_PALETTE
     ui_meta = charts_module.MODEL_UI_META
-    models_bench = zenodo_data.get("models_benchmarking", {})
-    ranked_models = (
-        diagnostics_module.rank_benchmarking_models(models_bench)
-        if models_bench
-        else [(k, {}) for k in ui_meta]
-    )
     best_key, best_info = ranked_models[0]
     best_metrics = best_info.get("metrics", {})
     best_name = best_info.get("name", zenodo_data.get("best_model_name", "-"))
@@ -273,10 +262,15 @@ def _render_forecast_page(zenodo_data: Dict[str, Any], root_dir: str) -> None:
 
     col1, col2, col3, col4 = st.columns(4)
     with col1:
+        kpi_sub = (
+            f"🏆 1º Campeão: {best_name} · Nota {best_score:.1f}/100"
+            if criterion == "multi_criteria"
+            else f"🏆 1º Campeão: {best_name} · R² {best_metrics.get('r2', 0) * 100:.1f}%"
+        )
         components_module.render_kpi_card(
             "Erro Típico — RMSE (Menor = Melhor)",
             f"{best_metrics.get('rmse', 0):.1f} W",
-            f"🏆 1º Campeão: {best_name} · Nota {best_score:.1f}/100",
+            kpi_sub,
             accent_color=palette.get(best_key, palette["Hist_Gradient_Boosting"]),
         )
     with col2:
@@ -304,14 +298,62 @@ def _render_forecast_page(zenodo_data: Dict[str, Any], root_dir: str) -> None:
             accent_color=palette.get("Temperatura", "#F59E0B"),
         )
 
+
+def _render_model_visibility_controls(
+    ranked_models: List[Tuple[str, Dict[str, Any]]],
+) -> Dict[str, bool]:
+    ui_meta = charts_module.MODEL_UI_META
+    focus_winner = st.toggle(
+        "🎯 Focar Apenas Real vs. 1º Campeão (limpa sobreposição das demais curvas)",
+        value=False,
+        key="chart_focus_winner_only",
+    )
+    if focus_winner:
+        return {m_key: (idx == 0) for idx, (m_key, _) in enumerate(ranked_models)}
+
+    visibility: Dict[str, bool] = {}
+    n_cols = 4
+    for start in range(0, len(ranked_models), n_cols):
+        row_items = ranked_models[start : start + n_cols]
+        chk_cols = st.columns(n_cols)
+        for offset, (m_key, m_info) in enumerate(row_items):
+            idx = start + offset
+            meta = ui_meta.get(m_key, {})
+            prefix = "🏆 1º" if idx == 0 else f"{idx + 1}º"
+            m_rmse = m_info.get("metrics", {}).get("rmse")
+            rmse_help = f"RMSE: {m_rmse:.1f} W" if m_rmse is not None else None
+            with chk_cols[offset]:
+                visibility[m_key] = st.checkbox(
+                    f"{prefix} {meta.get('short', m_key)} ({meta.get('color_label', '')})",
+                    value=True,
+                    key=f"show_model_{m_key}",
+                    help=rmse_help,
+                )
+    return visibility
+
+
+def _render_chart_section(
+    ranked_models: List[Tuple[str, Dict[str, Any]]],
+    zenodo_data: Dict[str, Any],
+    criterion: str,
+    active_scenario: str,
+) -> None:
+    palette = charts_module.COLOR_PALETTE
+    ui_meta = charts_module.MODEL_UI_META
+    st.markdown("#### 2️⃣ Curva de Previsão 1h & Comparação Visual")
     with st.container(border=True):
         legend_items = [("Consumo Real Medido", palette["Observado"], "━━")]
         for idx, (m_key, m_info) in enumerate(ranked_models):
             meta = ui_meta.get(m_key, {})
             short = meta.get("short", m_key)
             tag = "🏆 1º Campeão" if idx == 0 else f"{idx + 1}º"
-            score_val = m_info.get("metrics", {}).get("multi_criteria_score")
-            suffix = f" ({score_val:.1f})" if score_val is not None else ""
+            metrics_m = m_info.get("metrics", {})
+            if criterion == "accuracy_first":
+                val = metrics_m.get("rmse")
+                suffix = f" ({val:.1f} W)" if val is not None else ""
+            else:
+                val = metrics_m.get("multi_criteria_score")
+                suffix = f" ({val:.1f}/100)" if val is not None else ""
             legend_items.append(
                 (
                     f"{tag} · {short}{suffix}",
@@ -320,31 +362,16 @@ def _render_forecast_page(zenodo_data: Dict[str, Any], root_dir: str) -> None:
                 )
             )
         components_module.render_color_legend(legend_items)
-
-        visibility: Dict[str, bool] = {}
-        chk_cols = st.columns(len(ranked_models))
-        for idx, (col, (m_key, m_info)) in enumerate(zip(chk_cols, ranked_models)):
-            meta = ui_meta.get(m_key, {})
-            prefix = "🏆 1º" if idx == 0 else f"{idx + 1}º"
-            m_rmse = m_info.get("metrics", {}).get("rmse")
-            rmse_help = f"RMSE: {m_rmse:.1f} W" if m_rmse is not None else None
-            with col:
-                visibility[m_key] = st.checkbox(
-                    f"Mostrar {prefix} {meta.get('short', m_key)} ({meta.get('color_label', '')})",
-                    value=True,
-                    key=f"show_model_{m_key}",
-                    help=rmse_help,
-                )
-
+        visibility = _render_model_visibility_controls(ranked_models)
         fig_zen = charts_module.build_zenodo_chart(
-            zenodo_data,
-            show_ridge=visibility.get("Ridge_Linear", True),
-            show_rf=visibility.get("Random_Forest", True),
-            show_hgb=visibility.get("Hist_Gradient_Boosting", True),
+            zenodo_data, visible_models=visibility, criterion=criterion
         )
         st.plotly_chart(fig_zen, width="stretch")
         _render_chart_covariates_controls(zenodo_data, active_scenario)
 
+
+def _render_benchmark_table(ranked_models: List[Tuple[str, Dict[str, Any]]]) -> None:
+    ui_meta = charts_module.MODEL_UI_META
     st.markdown("#### 🎯 Classificação Dinâmica & Comparação Multi-Critério (Zenodo 2025)")
     b_rows = []
     for idx, (m_key, b_info) in enumerate(ranked_models):
@@ -363,13 +390,58 @@ def _render_forecast_page(zenodo_data: Dict[str, Any], root_dir: str) -> None:
                 "Treino (ms)": bm["train_time_ms"],
                 "Inferência (ms)": bm["inference_time_ms"],
                 "Tempo Total (ms)": bm["runtime_ms"],
+                "Energia (mWh)": float(bm.get("energy_mwh", 0.0)),
             }
         )
     components_module.render_explained_dataframe(pd.DataFrame(b_rows))
     st.caption(
         "💡 **Guia rápido:** Menor **RMSE** e **MAE** indicam previsões mais próximas da "
-        "realidade em Watts; menor **Tempo Total** indica maior eficiência computacional."
+        "realidade em Watts; menor **Tempo Total** e **Energia (mWh)** indicam maior "
+        "desempenho e eficiência energética computacional."
     )
+
+
+def _render_forecast_page(zenodo_data: Dict[str, Any], root_dir: str) -> None:
+    """Renderiza a página principal de previsão com hierarquia visual clara."""
+    st.title("⚡ Previsão de Consumo Elétrico — Smart Building (Zenodo 2025)")
+
+    active_scenario = forecasting_module.sanitize_scenario(zenodo_data.get("evaluation_scenario"))
+    active_run_id = str(zenodo_data.get("active_run_id", "-"))
+    scenario_label = forecasting_module.SCENARIO_LABELS[active_scenario]
+    cutoff_label = str(zenodo_data.get("cutoff_label", "Horizonte oficial 1h"))
+
+    components_module.render_active_status_strip(active_run_id, scenario_label, cutoff_label)
+    _render_scenario_bar(active_scenario, zenodo_data)
+
+    components_module.render_beginner_guide(
+        "<b>Como interpretar o gráfico com Ponto de Corte:</b> à esquerda da linha vermelha "
+        "está o <b>Contexto Pré-Corte</b> (passado recente que alimenta os lags); à direita "
+        "estão as previsões passo a passo (<b>1h à frente</b>) comparadas ao "
+        "<b>Consumo Real (linha violeta sólida)</b>.<br>"
+        "<b>Por que média horária (W)?</b> As medições de 5 minutos são agrupadas por hora "
+        "(padrão da competição), pois na física <b>Energia (Wh) = Potência Média (W) × 1 hora</b>."
+    )
+
+    models_bench = zenodo_data.get("models_benchmarking", {})
+    st.markdown("#### 1️⃣ Critério de Classificação & Indicadores do Campeão")
+    criterion = st.radio(
+        "🏅 Critério de Classificação dos Modelos:",
+        options=list(diagnostics_module.SELECTION_CRITERIA.keys()),
+        index=0,
+        horizontal=True,
+        format_func=lambda c: diagnostics_module.SELECTION_CRITERIA[c],
+        key="ranking_criterion",
+        help=diagnostics_module.CRITERION_DESCRIPTIONS.get("accuracy_first", ""),
+    )
+    ranked_models = (
+        diagnostics_module.rank_benchmarking_models(models_bench, criterion=criterion)
+        if models_bench
+        else [(k, {}) for k in charts_module.MODEL_UI_META]
+    )
+
+    _render_kpi_cards(ranked_models, zenodo_data, criterion)
+    _render_chart_section(ranked_models, zenodo_data, criterion, active_scenario)
+    _render_benchmark_table(ranked_models)
 
     param_lab_module.render_research_workbench(
         root_dir, zenodo_data, cycle_manager_module.CycleManager(root_dir)
@@ -390,7 +462,7 @@ def main() -> None:
     components_module.apply_custom_styles()
     param_lab_module.process_pending_action(project_root)
 
-    json_path = os.path.join(project_root, "data", "db", "zenodo_forecast_results.json")
+    json_path = os.path.join(project_root, "data", "db", _RESULTS_FILENAME)
     zenodo_data = load_zenodo_results(project_root, _file_stat_sig(json_path))
     components_module.ensure_terminal_initialized(
         str(zenodo_data.get("active_run_id", "-")),

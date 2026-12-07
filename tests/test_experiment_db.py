@@ -85,7 +85,7 @@ def test_experiment_db_promotion_and_per_model_reset(tmp_path):
         },
     }
     res1 = db.record_run(forecast_good, cfg_good)
-    assert set(res1["new_records"]) == set(MODEL_KEYS)
+    assert set(res1["new_records"]) == set(forecast_good["models_benchmarking"].keys())
 
     # Segunda execução: apenas Random_Forest melhora; os outros pioram
     cfg_mixed = deepcopy(cfg_good)

@@ -3,6 +3,9 @@
     "data_v1.0.xlsx": {
       "size": 4131894,
       "sha256": "567771df5d375e337dd3225881b50a4b9c02bf44ce2031102b74c073650765ac"
+    },
+    "_hourly_schema": {
+      "version": 2
     }
   },
   "col_map": {

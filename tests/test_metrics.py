@@ -54,4 +54,20 @@ def test_evaluate_all_returns_expected_keys():
     assert "mae" in metrics
     assert "r2" in metrics
     assert "runtime_ms" in metrics
+    assert "energy_mwh" in metrics
     assert metrics["runtime_ms"] == 45.2
+    assert metrics["energy_mwh"] > 0.0
+
+
+def test_accuracy_first_ranking_picks_lowest_rmse():
+    """Garante que accuracy_first escolhe sempre o modelo de menor RMSE."""
+    from src.core.diagnostics import rank_benchmarking_models
+
+    bench = {
+        "Fast_Model": {"metrics": {"rmse": 640.0, "mae": 400.0, "r2": 0.70, "runtime_ms": 5.0}},
+        "Accurate_Model": {
+            "metrics": {"rmse": 580.0, "mae": 350.0, "r2": 0.78, "runtime_ms": 18000.0}
+        },
+    }
+    ranked_acc = rank_benchmarking_models(bench, criterion="accuracy_first")
+    assert ranked_acc[0][0] == "Accurate_Model"

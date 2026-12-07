@@ -14,11 +14,13 @@ import os
 import subprocess
 import sys
 
+_UTF8 = "utf-8"
+
 # Garante que stdout e stderr operem em UTF-8 mesmo em consoles Windows com codepage legado (CP1252)
 if hasattr(sys.stdout, "reconfigure"):
-    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    sys.stdout.reconfigure(encoding=_UTF8, errors="replace")
 if hasattr(sys.stderr, "reconfigure"):
-    sys.stderr.reconfigure(encoding="utf-8", errors="replace")
+    sys.stderr.reconfigure(encoding=_UTF8, errors="replace")
 
 
 def run_step(step_name: str, cmd: list) -> bool:
@@ -30,14 +32,14 @@ def run_step(step_name: str, cmd: list) -> bool:
 
     env = os.environ.copy()
     env["PYTHONUTF8"] = "1"
-    env["PYTHONIOENCODING"] = "utf-8"
+    env["PYTHONIOENCODING"] = _UTF8
 
     res = subprocess.run(
         cmd,
         env=env,
         capture_output=True,
         text=True,
-        encoding="utf-8",
+        encoding=_UTF8,
         errors="replace",
     )
 
@@ -77,6 +79,19 @@ def main() -> None:
         (
             "3. Análise Estática & Sonar Rules (flake8)",
             [py_exec, "-X", "utf8", "-m", "flake8"] + targets,
+        ),
+        (
+            "3.5. Regras SonarQube Estendidas (S1192 / S5713)",
+            [
+                py_exec,
+                "-X",
+                "utf8",
+                "scripts/sonar_check.py",
+                "src",
+                "presentation",
+                "scripts",
+                "streamlit_app.py",
+            ],
         ),
         (
             "4. Testes Unitários e de Integração (pytest)",

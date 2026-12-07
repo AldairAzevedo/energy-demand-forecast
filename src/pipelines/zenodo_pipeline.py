@@ -12,7 +12,11 @@ import numpy as np
 import pandas as pd
 from matplotlib.backends.backend_agg import FigureCanvasAgg
 from matplotlib.figure import Figure
-from sklearn.ensemble import HistGradientBoostingRegressor, RandomForestRegressor
+from sklearn.ensemble import (
+    ExtraTreesRegressor,
+    HistGradientBoostingRegressor,
+    RandomForestRegressor,
+)
 from sklearn.linear_model import Ridge
 
 from src.core.diagnostics import (
@@ -21,6 +25,7 @@ from src.core.diagnostics import (
     diagnose_learning_status,
     rank_benchmarking_models,
 )
+from src.core.ensemble import TemporalEnsembleRegressor
 from src.core.forecasting import (
     SCENARIO_LABELS,
     build_context_records,
@@ -34,11 +39,15 @@ from src.core.metrics import MetricsCalculator
 from src.core.parameter_schema import (
     MODEL_DISPLAY_NAMES,
     MODEL_KEYS,
+    MODEL_PRED_FIELDS,
+    MODEL_VISUAL_STYLES,
     get_default_all_configs,
     get_parameter_taxonomy,
     sanitize_model_config,
 )
+from src.core.sequence_builder import resolve_effective_seq_len
 from src.pipelines.dataset_loader import load_hourly_series, load_v4_days
+from src.pipelines.neural_models import SequenceNeuralRegressor
 from src.utils.file_resilience import read_bytes_resilient
 from src.utils.json_io import load_json, save_json
 
@@ -87,14 +96,29 @@ class ZenodoPipeline:
             features["hour_raw"] = hours
 
     @staticmethod
+    def _append_thermal_features(
+        features: pd.DataFrame,
+        hourly: pd.DataFrame,
+        temp_col: Optional[str],
+        feat_cfg: Dict[str, Any],
+    ) -> None:
+        if not (feat_cfg.get("use_temperature", True) and temp_col):
+            return
+        temp_s = hourly[temp_col].astype(float)
+        features["temp_c"] = temp_s
+        if feat_cfg.get("use_thermal_dynamics", True):
+            features["temp_diff_1h"] = temp_s.diff(1).fillna(0.0)
+            features["temp_roll_mean_6h"] = temp_s.rolling(6, min_periods=1).mean().bfill()
+            features["temp_diff_24h"] = temp_s.diff(24).fillna(0.0)
+
+    @staticmethod
     def _append_covariate_features(
         features: pd.DataFrame,
         hourly: pd.DataFrame,
         col_map: Dict[str, Optional[str]],
         feat_cfg: Dict[str, Any],
     ) -> None:
-        if feat_cfg.get("use_temperature", True) and col_map["temp"]:
-            features["temp_c"] = hourly[col_map["temp"]].astype(float)
+        ZenodoPipeline._append_thermal_features(features, hourly, col_map["temp"], feat_cfg)
         if feat_cfg.get("use_generation", True) and col_map["gen"]:
             features["gen_w"] = hourly[col_map["gen"]].astype(float)
         if feat_cfg.get("use_electrical_lags", True):
@@ -127,6 +151,26 @@ class ZenodoPipeline:
                 shifted.rolling(win, min_periods=1).std().fillna(0.0)
             )
 
+    @staticmethod
+    def _append_intraday_features(
+        features: pd.DataFrame,
+        hourly: pd.DataFrame,
+        y_series: pd.Series,
+        feat_cfg: Dict[str, Any],
+    ) -> None:
+        if not feat_cfg.get("use_intraday_slope", True):
+            return
+        fallback_power = float(y_series.mean()) if len(y_series) > 0 else 0.0
+        if "power_last_5min" in hourly.columns:
+            features["power_last_5min_lag_1"] = (
+                hourly["power_last_5min"].astype(float).shift(1).bfill().fillna(fallback_power)
+            )
+        if "power_intra_slope" in hourly.columns:
+            features["power_intra_slope_lag_1"] = (
+                hourly["power_intra_slope"].astype(float).shift(1).fillna(0.0)
+            )
+        features["power_diff_1h_lag_1"] = (y_series.shift(1) - y_series.shift(2)).fillna(0.0)
+
     def _build_feature_matrix(
         self,
         hourly: pd.DataFrame,
@@ -144,6 +188,7 @@ class ZenodoPipeline:
         self._append_time_features(features, hourly, feat_cfg)
         self._append_covariate_features(features, hourly, col_map, feat_cfg)
         self._append_lag_and_rolling_features(features, y_series, feat_cfg)
+        self._append_intraday_features(features, hourly, y_series, feat_cfg)
 
         if features.shape[1] == 0:
             hours = hourly["hour_of_day"].astype(float)
@@ -158,9 +203,16 @@ class ZenodoPipeline:
         )
 
     @staticmethod
-    def _build_estimator(model_key: str, cfg: Dict[str, Any]) -> Any:
+    def _build_estimator(
+        model_key: str,
+        cfg: Dict[str, Any],
+        feature_names: Optional[List[str]] = None,
+        all_configs: Optional[Dict[str, Dict[str, Any]]] = None,
+        scenario: str = "v1_internal_split",
+    ) -> Any:
         hp = cfg["hyperparameters"]
         seed = int(cfg["split"]["random_state"])
+        n_jobs = min(2, os.cpu_count() or 1)
 
         if model_key == "Ridge_Linear":
             return Ridge(alpha=float(hp["alpha"]))
@@ -170,8 +222,64 @@ class ZenodoPipeline:
                 n_estimators=int(hp["n_estimators"]),
                 max_depth=int(hp["max_depth"]),
                 min_samples_leaf=int(hp["min_samples_leaf"]),
+                max_features=1.0,
                 random_state=seed,
-                n_jobs=min(2, os.cpu_count() or 1),
+                n_jobs=n_jobs,
+            )
+
+        if model_key == "Extra_Trees":
+            return ExtraTreesRegressor(
+                n_estimators=int(hp["n_estimators"]),
+                max_depth=int(hp["max_depth"]),
+                min_samples_leaf=int(hp["min_samples_leaf"]),
+                max_features=1.0,
+                random_state=seed,
+                n_jobs=n_jobs,
+            )
+
+        if model_key in ("LSTM_Temporal", "TFT_Temporal"):
+            eff_seq = resolve_effective_seq_len(scenario, int(hp.get("seq_len", 24)))
+            return SequenceNeuralRegressor(
+                arch=model_key,
+                seq_len=eff_seq,
+                hidden_size=int(hp.get("hidden_size", 48)),
+                num_layers=int(hp.get("num_layers", 1)),
+                num_heads=int(hp.get("num_heads", 4)),
+                dropout=float(hp.get("dropout", 0.15)),
+                epochs=int(hp.get("epochs", 25)),
+                learning_rate=float(hp.get("learning_rate", 0.003)),
+                random_state=seed,
+            )
+
+        if model_key == "Ensemble_Stacking":
+            cfgs_src = all_configs or {}
+            base_keys: Tuple[str, ...] = (
+                "Ridge_Linear",
+                "Random_Forest",
+                "Extra_Trees",
+                "Hist_Gradient_Boosting",
+            )
+            if bool(hp.get("include_neural", False)):
+                base_keys = (*base_keys, "LSTM_Temporal", "TFT_Temporal")
+            factories = {
+                bk: (
+                    lambda k=bk, c=cfgs_src.get(bk, sanitize_model_config(bk, None)): (
+                        ZenodoPipeline._build_estimator(k, c, scenario=scenario)
+                    )
+                )
+                for bk in base_keys
+            }
+            ctx_cols = [
+                idx
+                for idx, name in enumerate(feature_names or [])
+                if name in ("hour_sin", "hour_cos")
+            ]
+            return TemporalEnsembleRegressor(
+                base_factories=factories,
+                strategy=str(hp.get("strategy", "context_stacking")),
+                meta_alpha=float(hp.get("meta_alpha", 1.0)),
+                cv_splits=int(hp.get("cv_splits", 4)),
+                context_col_indices=ctx_cols,
             )
 
         hgb_depth = int(hp["max_depth"])
@@ -192,14 +300,21 @@ class ZenodoPipeline:
         y_test: np.ndarray,
     ) -> Tuple[np.ndarray, Dict[str, Any], Dict[str, Any]]:
         t_train_start = time.perf_counter()
+        cpu_train_start = time.process_time()
         model.fit(x_train, y_train)
+        train_cpu_ms = (time.process_time() - cpu_train_start) * 1000.0
         train_time_ms = (time.perf_counter() - t_train_start) * 1000.0
 
-        preds_train = model.predict(x_train)
+        preds_train = np.clip(model.predict(x_train), 0.0, None)
         train_metrics = MetricsCalculator.evaluate_all(y_train, preds_train)
 
         t_inf_start = time.perf_counter()
-        preds_test = model.predict(x_test)
+        cpu_inf_start = time.process_time()
+        if hasattr(model, "predict_with_context"):
+            preds_test = np.clip(model.predict_with_context(x_train, x_test), 0.0, None)
+        else:
+            preds_test = np.clip(model.predict(x_test), 0.0, None)
+        inf_cpu_ms = (time.process_time() - cpu_inf_start) * 1000.0
         inference_time_ms = (time.perf_counter() - t_inf_start) * 1000.0
 
         test_metrics = MetricsCalculator.evaluate_all(
@@ -207,6 +322,7 @@ class ZenodoPipeline:
             preds_test,
             train_time_ms=train_time_ms,
             inference_time_ms=inference_time_ms,
+            cpu_time_ms=train_cpu_ms + inf_cpu_ms,
         )
         return preds_test, test_metrics, train_metrics
 
@@ -304,7 +420,7 @@ class ZenodoPipeline:
             }
         canonical = json.dumps(
             {
-                "cache_version": "1",
+                "cache_version": "2",
                 "scenario": scenario,
                 "horizon_pref": horizon_pref,
                 "configs": resolved_cfgs,
@@ -321,6 +437,7 @@ class ZenodoPipeline:
         scenario: str,
         tables: Dict[str, DatasetBundle],
         arrays_cache: Optional[Dict[str, Dict[str, Any]]] = None,
+        all_configs: Optional[Dict[str, Dict[str, Any]]] = None,
     ) -> Tuple[Dict[str, Any], np.ndarray, Dict[str, Any]]:
         eff_feat = resolve_effective_feature_config(scenario, cfg["features"])
         split_cfg = cfg["split"]
@@ -342,7 +459,13 @@ class ZenodoPipeline:
         x_test, y_test = arrays["x_test"], arrays["y_test"]
         test_hours = arrays["test_df"]["hour_of_day"].to_numpy(dtype=float)
 
-        estimator = self._build_estimator(model_key, cfg)
+        estimator = self._build_estimator(
+            model_key,
+            cfg,
+            feature_names=arrays["feature_names"],
+            all_configs=all_configs,
+            scenario=scenario,
+        )
         preds_test, test_metrics, train_metrics = self._train_and_evaluate(
             estimator, x_train, y_train, x_test, y_test
         )
@@ -373,6 +496,10 @@ class ZenodoPipeline:
             "config_used": cfg,
             "effective_features": eff_feat,
         }
+        if hasattr(estimator, "get_model_weights"):
+            bench_entry["ensemble_weights"] = estimator.get_model_weights()
+        if hasattr(estimator, "get_xai_summary"):
+            bench_entry["neural_xai"] = estimator.get_xai_summary(arrays["feature_names"])
         return bench_entry, preds_test, arrays
 
     @staticmethod
@@ -413,6 +540,7 @@ class ZenodoPipeline:
             horizon_len=horizon_len,
             temp_values=self._extract_col_list(test_df, test_map["temp"]),
             gen_values=self._extract_col_list(test_df, test_map["gen"]),
+            pred_fields=MODEL_PRED_FIELDS,
         )
 
         total_5min = sum(bundle[2] for bundle in tables.values())
@@ -531,6 +659,7 @@ class ZenodoPipeline:
                 scenario,
                 tables,
                 arrays_cache=arrays_cache,
+                all_configs=resolved_cfgs,
             )
             benchmarking[key] = entry
             predictions[key] = preds
@@ -588,23 +717,23 @@ class ZenodoPipeline:
             color="#8B5CF6",
             linewidth=2.5,
         )
-        style_map = {
-            "Hist_Gradient_Boosting": ("pred_hgb_w", "HistGradientBoosting", "#0284C7", "-"),
-            "Random_Forest": ("pred_rf_w", "Random Forest", "#059669", "--"),
-            "Ridge_Linear": ("pred_ridge_w", "Ridge Linear", "#EA580C", ":"),
-        }
         bench = forecast_data.get("models_benchmarking", {})
-        ranked = rank_benchmarking_models(bench) if bench else [(k, {}) for k in style_map]
+        ranked = (
+            rank_benchmarking_models(bench) if bench else [(k, {}) for k in MODEL_VISUAL_STYLES]
+        )
         for idx, (m_key, _) in enumerate(ranked):
-            field, short_name, color, lstyle = style_map[m_key]
+            style = MODEL_VISUAL_STYLES.get(m_key)
+            field = MODEL_PRED_FIELDS.get(m_key)
+            if not style or not field or not post or field not in post[0]:
+                continue
             rank_tag = "1º Campeão" if idx == 0 else f"{idx + 1}º"
             lw = 2.2 if idx == 0 else 1.8
             ax.plot(
                 x_post,
                 [item[field] for item in post],
-                label=f"[{rank_tag}] {short_name} (W)",
-                color=color,
-                linestyle=lstyle,
+                label=f"[{rank_tag}] {style['short']} (W)",
+                color=style["color"],
+                linestyle=style["mpl_ls"],
                 linewidth=lw,
             )
 

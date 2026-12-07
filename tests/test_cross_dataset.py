@@ -12,7 +12,7 @@ from src.core.forecasting import (
     resolve_effective_feature_config,
     resolve_warmup_length,
 )
-from src.core.parameter_schema import get_default_all_configs
+from src.core.parameter_schema import MODEL_KEYS, get_default_all_configs
 from src.pipelines.cycle_manager import CycleManager
 from src.pipelines.dataset_loader import clear_dataset_caches, load_hourly_series, load_v4_days
 from src.ui.charts import MODEL_UI_META, build_zenodo_chart
@@ -163,8 +163,8 @@ def test_cross_dataset_scenarios_cutoff_charts_and_compact(full_cross_dataset_en
     # Gráficos Plotly unificados em v1 (Potência+Temp+Solar) e v4 (Potência+Temp)
     fig_v1 = build_zenodo_chart(res_2["forecast"])
     fig_v4 = build_zenodo_chart(f4)
-    assert len(fig_v1.data) == 9
-    assert len(fig_v4.data) == 7
+    assert len(fig_v1.data) == 6 + len(MODEL_KEYS)
+    assert len(fig_v4.data) == 4 + len(MODEL_KEYS)
     winner_v1 = MODEL_UI_META[res_2["forecast"]["best_model_key"]]["short"]
     assert f"🏆 1º {winner_v1}" in str(fig_v1.data[2].name)
 

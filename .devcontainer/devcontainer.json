@@ -7,9 +7,16 @@
   ],
   "customizations": {
     "vscode": {
+      "settings": {
+        "python.defaultInterpreterPath": "/usr/local/bin/python",
+        "python.analysis.extraPaths": [
+          "/home/vscode/.local/lib/python3.12/site-packages"
+        ]
+      },
       "extensions": [
         "ms-python.python",
-        "ms-python.vscode-pylance"
+        "ms-python.vscode-pylance",
+        "SonarSource.sonarlint-vscode"
       ]
     }
   },

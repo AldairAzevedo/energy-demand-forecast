@@ -44,6 +44,15 @@ O projeto é submetido à análise estática de código através do **SonarQube*
 * **Limite Rigoroso:** Máximo de **100 caracteres por linha**.
 * Utilize quebras de linha entre parênteses para strings longas, parâmetros de funções ou expressões matemáticas.
 
+### 1.5. Regras SonarQube Críticas (`S1192`, `S3776`, `S5713`, `S6353`, `S6973`, `S6983`)
+* **`python:S1192` (Sem literais duplicados $\ge 3$ vezes):** qualquer string literal não-trivial (com espaços, pontuação ou caminhos, $\ge 10$ caracteres) que apareça 3 ou mais vezes no mesmo módulo **deve** ser extraída para uma constante em `UPPER_CASE` (ex.: `_RESULTS_FILENAME = "zenodo_forecast_results.json"`).
+* **`python:S3776` (Complexidade Cognitiva $\le 15$):** quebre funções longas ou com múltiplos `if/for` aninhados em subfunções auxiliares coesas.
+* **`python:S5713` (Sem exceções redundantes em `except`):** nunca liste em uma tupla `except (A, B):` uma exceção que herda de outra já presente (ex.: `json.JSONDecodeError` já herda de `ValueError`).
+* **`python:S6353` (Regex conciso):** prefira `\w` em vez de `[A-Za-z0-9_]` e `\d` em vez de `[0-9]`.
+* **`python:S6973` / `S6983` (Scikit-learn & PyTorch explícitos):** informe explicitamente `max_features=1.0`, `min_samples_leaf` e `learning_rate` nos estimadores `sklearn` e `num_workers=0` no `DataLoader` do PyTorch.
+* **`python:S7498` / `S3358` / `S5799` / `S1515`:** use literais `{...}` em vez de `dict(...)`; evite ternários aninhados (use mapeamento `{...}.get(...)`); não concatene f-strings/strings implicitamente sem `+` ou parênteses; e capture variáveis de loop explicitamente em `lambda` (`lambda x, k=key: ...`).
+* **Validação Automática:** as regras `S1192`, `S5713`, `S6983`, `S7498` e `S3358` são verificadas no Quality Gate via `python scripts/sonar_check.py`.
+
 ---
 
 ## 2. Checklist Obrigatório de Conformidade Pré-Commit

@@ -9,45 +9,34 @@
 
 ## 📌 1. Estado Atual do Sistema
 * **Escopo Único:** Zenodo 2025 Smart Building — Previsão horária `1h` de consumo elétrico (`power (W)`) em 3 cenários (`v1_internal_split`, `v1_to_v2`, `v1_v2_to_v4`) com avaliação Multi-Critério (RMSE, MAE, R², Treino e Inferência).
-* **Banco de Experimentos (`data/db/`, Schema `1.2.0`):** `active_config.json`, `best_models_registry.json` (com `champions_by_scenario`), `experiment_runs.json` e `zenodo_forecast_results.json` (incluindo `active_run_id`, `context_sample` e `recent_predictions_sample` imediatamente pós-corte).
-* **Interface Científica:** Terminologia padronizada em **`Hiperparâmetros de ML`** vs. **`Covariáveis`**, gráfico principal unificado no estilo Timestral (**Potência + Temperatura + Geração Solar FV** na mesma figura e mesmo **Ponto de Corte Temporal**, iluminando ou apagando o Pós-Corte das covariáveis conforme os switches integrados que re-treinam em sincronia com a aba Laboratório), barra de cenário + `🧪 Rodada Ativa: run_XXXX` no topo, *backdrop* escuro unificado em todos os botões e botão **`🧹 Limpar Histórico (Manter Só Campeão)`** (`compact_history_to_champion`).
-* **Branch Git Ativa:** `main` (alterações na *working tree*, aguardando solicitação explícita de commit pelo usuário conforme Regra 05).
-* **Deploy Online:** [energy-demand-forecast-ufam.streamlit.app](https://energy-demand-forecast-ufam.streamlit.app/)
-* **Quality Gate:** Flake8 (0 erros, complexidade $\le 12$), Black + isort (100% formatado), Pytest (20/20 testes passando, 0 warnings, no Dev Container Linux, Python 3.12.11), Streamlit `AppTest` validado nos 3 cenários sem exceções, Zero Warnings.
+* **Banco de Experimentos (`data/db/`, Schema `1.3.0`):** `active_config.json`, `best_models_registry.json` (7 modelos com `champions_by_scenario`), `experiment_runs.json` e `zenodo_forecast_results.json` (`run_0010` atualizada).
+* **Modelos & Engenharia:** `Ridge_Linear`, `Random_Forest`, `Extra_Trees`, `Hist_Gradient_Boosting`, `LSTM_Temporal`, `TFT_Temporal` (PyTorch CPU-only) e `Ensemble_Stacking` (OOF `TimeSeriesSplit`), mais inércia térmica (`temp_c`), sinal intra-hora `t-1` (5 min), *clipping* $\ge 0$, Auto-Tuning (`TimeSeriesSplit`) e XAI.
+* **Quality Gate:** Flake8 (0 erros, complexidade $\le 12$), Sonar Check (`scripts/sonar_check.py`: `S1192` e `S5713` com 0 warnings), Black + isort (100% formatado), Pytest (29/29 testes passando no Dev Container Linux, Python 3.12.11), `SonarSource.sonarlint-vscode` no Dev Container.
 * **Regras de Git:** A IA está **PROIBIDA de fazer push** e **só faz commit quando o usuário pedir expressamente**.
 
 ---
 
 ## 🕒 2. Últimas Atividades Realizadas (Janela Deslizante: Últimas 3)
 
+### [Atividade 0] — Salto de Acurácia: Tuning Temporal, Ensemble, LSTM/TFT, XAI & Slides Didáticos
+* **Data:** 06/12/2026
+* **O que foi feito:**
+  - **Fase 1:** Inércia térmica (`temp_diff_1h`, `temp_roll_mean_6h`, `temp_diff_24h`), sinal intra-hora 5 min `t-1` (`dataset_loader.py`), *clipping* $\ge 0$ e `HyperparameterTuner` com `TimeSeriesSplit` (`src/core/tuning.py`, `src/pipelines/tuner.py`, botão no Laboratório).
+  - **Fase 2:** `Extra_Trees` e `TemporalEnsembleRegressor` (`src/core/ensemble.py`, `Context-Aware Stacking` OOF com opção `include_neural` para unir LSTM/TFT); em `v1_to_v2` (`run_0010`), `Ensemble_Stacking` reduziu o RMSE para **580,6 W** (vs 630,6–686,6 W individuais).
+  - **Fase 3:** `SequenceNeuralRegressor` com `LSTM_Temporal` e `TFT_Temporal` em PyTorch CPU-only (`src/core/sequence_builder.py`, `src/pipelines/neural_models.py`, `requirements.txt`), com `seq_len <= 24h` em `v4`.
+  - **Fase 4:** Painel XAI no Diagnóstico (`src/ui/param_lab.py`), Schema `1.3.0`, [`docs/EVOLUCAO_METODOLOGIA.md`](docs/EVOLUCAO_METODOLOGIA.md), slides didáticos PPTX+PDF (`presentation/gerar_slides.py`), Central de Downloads (`src/ui/app.py`), medição de **Eficiência Energética (`energy_mwh`)** nos 3 pilares oficiais e seletor **`Maior Acurácia (Menor RMSE / MAE)`** vs `Multi-Critério Oficial Zenodo`.
+* **Arquivos Chave:** `src/core/*`, `src/pipelines/*`, `src/ui/*`, `docs/EVOLUCAO_METODOLOGIA.md`, `presentation/*`, `tests/test_tuning.py`, `tests/test_ensemble.py`, `tests/test_neural_models.py`.
+
 ### [Atividade -2] — Substituição de `.cursorrules` por `GEMINI.md` e Commit
 * **Data:** 06/12/2026
 * **O que foi feito:** Removido `.cursorrules`, adicionado `GEMINI.md` como guia de entrada para Gemini/Antigravity, e realizado `git add .` + `git commit` conforme solicitação do usuário (sem `git push`, respeitando a Regra 05).
 * **Arquivos Chave:** `GEMINI.md`, `.cursorrules` (removido), `MEMORY.md`.
 
-### [Atividade -1] — Nome Fixo do Dev Container
-* **Data:** 21/11/2026
-* **O que foi feito:** `runArgs: ["--name", "energy-demand-forecast"]` no `.devcontainer/devcontainer.json` (contêiner com nome fixo em vez de aleatório; evita duplicatas silenciosas) e menção no `README.md` seção 3.1. Atividade 0 (Dev Container 3.12 + zero warnings) já commitada e enviada pelo usuário.
-* **Arquivos Chave:** `.devcontainer/devcontainer.json`, `README.md`.
-
-### [Atividade 0] — Dev Container Enxuto (Python 3.12)
-* **Data:** 21/11/2026
-* **O que foi feito:**
-  - `.devcontainer/devcontainer.json` reescrito: imagem `python:1-3.12-bookworm` (alinhada ao badge Python 3.12 do README e à imagem do curso de IA, reaproveitando as camadas já baixadas), `postCreateCommand: pip install -r requirements.txt` e porta 8501 encaminhada.
-  - Removidos resquícios do modelo Streamlit do Codespaces: `customizations.codespaces`, trecho `packages.txt` (arquivo inexistente), instalação duplicada do `streamlit` e `postAttachCommand` (Streamlit agora é iniciado manualmente; flags que desligavam CORS/XSRF não são mais usadas).
-  - `README.md` seção 3 atualizada (3.1 Dev Container, 3.2 instalação manual).
-  - Pytest no contêiner Linux revelou `test_read_bytes_resilient_permission_fallback` dependente do Windows (no Linux o `shutil.copy2` usa o `open` builtin, bloqueado pelo mock global). Corrigido: o mock agora substitui só o `open` do módulo `src.utils.file_resilience`.
-  - Removido `float_precision="round_trip"` de `pd.read_csv` em `src/pipelines/dataset_loader.py` (`Pandas4Warning`: obsoleto no pandas 3.x, que já lê floats com precisão padrão adequada); paridade do cache segue coberta por `test_hourly_cache_roundtrip_and_invalidation` (`rtol=1e-12`).
-  - Pendente: dependências do `requirements.txt` sem versão fixada (`>=`).
-* **Arquivos Chave:** `.devcontainer/devcontainer.json`, `README.md`, `tests/test_experiment_db.py`, `src/pipelines/dataset_loader.py`.
-
-* *(Compactada)* [Atividade 1] — 14/11/2026: Cross-Dataset (`v1`, `v2`, `v4`), gráfico Ponto de Corte + Covariáveis, padronização `Hiperparâmetros de ML vs. Covariáveis`, *backdrop* unificado, indicador `run_XXXX` no topo e compactação para o Campeão (`src/core/forecasting.py`, `src/ui/*`, `tests/test_cross_dataset.py`).
-* *(Compactada)* [Atividade 2] — 13/11/2026: Multi-Critério, bancada em 3 abas, remoção da ingestão (`src/core/diagnostics.py`, `src/ui/param_lab.py`).
-* *(Compactada)* [Atividade 3] — 13/11/2026: Zero Warnings + hooks pre-commit/pre-push (`scripts/*`, `.githooks/*`).
+* *(Compactada)* [Atividade -1] — 21/11/2026: Nome fixo `energy-demand-forecast` e Python 3.12 no Dev Container (`.devcontainer/devcontainer.json`).
+* *(Compactada)* [Atividade 1] — 14/11/2026: Cross-Dataset (`v1`, `v2`, `v4`), gráfico Ponto de Corte + Covariáveis (`src/core/forecasting.py`, `src/ui/*`).
 
 ---
 
 ## 🎯 3. Próximos Passos & Onde Parou
-* **Onde parou:** Substituição de `.cursorrules` por `GEMINI.md` e commit local realizados em `main` (`git push` pendente de execução manual pelo usuário).
-* **Dev Container (21/11/2026):** configuração enxuta em Python 3.12 validada (`20 passed, 0 warnings`) e nome fixo `energy-demand-forecast` já commitados em `4e13649`.
-* **Pronto para:** `git push` manual pelo usuário (`AldairAzevedo`), testes ao vivo no Streamlit (`python -m streamlit run streamlit_app.py`) ou apresentação da disciplina PGENE585.
+* **Onde parou:** Fases 1 a 4 concluídas (Domínio, Auto-Tuning, ExtraTrees, Ensemble Stacking, LSTM, TFT, XAI, Slides PPTX/PDF, Metodologia e Central de Downloads) e validadas no Quality Gate (`27 passed`, `flake8` 0 erros).
+* **Pronto para:** Reiniciar o Streamlit (`python -m streamlit run streamlit_app.py`) para uso ao vivo e, quando o usuário solicitar, realizar `git add .` + `git commit` (push manual pelo usuário).

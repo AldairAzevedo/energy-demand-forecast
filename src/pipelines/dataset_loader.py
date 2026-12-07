@@ -2,7 +2,6 @@
 
 import hashlib
 import io
-import json
 import os
 import re
 from typing import Any, Dict, List, Optional, Sequence, Tuple
@@ -63,7 +62,7 @@ def _read_disk_cache(
         col_map = {str(k): (None if v is None else str(v)) for k, v in meta["col_map"].items()}
         total_samples = int(meta["total_samples"])
         return df, col_map, total_samples
-    except (OSError, ValueError, KeyError, TypeError, json.JSONDecodeError):
+    except (OSError, ValueError, KeyError, TypeError):
         return None
 
 
@@ -142,7 +141,10 @@ def load_hourly_series(
 
     raw_bytes = read_bytes_resilient(file_path)
     src_name = os.path.basename(file_path)
-    expected_sources = {src_name: _bytes_signature(raw_bytes)}
+    expected_sources = {
+        src_name: _bytes_signature(raw_bytes),
+        "_hourly_schema": {"version": 2},
+    }
     cache_dir = os.path.join(os.path.dirname(abs_path), _CACHE_DIR_NAME)
     safe_tag = re.sub(r"[^a-zA-Z0-9_-]+", "_", dataset_tag or "default")
     stem = re.sub(r"[^a-zA-Z0-9_.-]+", "_", os.path.splitext(src_name)[0])
@@ -180,7 +182,18 @@ def load_hourly_series(
     df_clean["hour_of_day"] = extract_hours(df_clean, col_map["time"])
     agg_map["hour_of_day"] = "first"
 
-    hourly = df_clean.groupby("hour_bucket").agg(agg_map).reset_index(drop=True)
+    grouped = df_clean.groupby("hour_bucket")
+    hourly = grouped.agg(agg_map).reset_index(drop=True)
+    power_col = col_map["power"]
+    if power_col:
+        p_numeric = pd.to_numeric(df_clean[power_col], errors="coerce").astype(float)
+        df_clean["_power_num"] = p_numeric
+        g_power = df_clean.groupby("hour_bucket")["_power_num"]
+        last_vals = g_power.last().reset_index(drop=True)
+        first_vals = g_power.first().reset_index(drop=True)
+        hourly["power_last_5min"] = last_vals
+        hourly["power_intra_slope"] = last_vals - first_vals
+
     hourly["timestamp_label"] = format_day_hour_labels(
         hourly["hour_of_day"].to_numpy(dtype=float),
         dataset_tag=dataset_tag,

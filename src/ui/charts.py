@@ -1,44 +1,34 @@
 """Módulo de gráficos interativos Plotly unificados com Ponto de Corte e Covariáveis."""
 
-from typing import Any, Dict, List, Sequence, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 
 from src.core.diagnostics import rank_benchmarking_models
+from src.core.parameter_schema import MODEL_PRED_FIELDS, MODEL_VISUAL_STYLES
 
-COLOR_PALETTE = {
+_TRANSPARENT_BG = "rgba(0, 0, 0, 0)"
+_GRID_COLOR = "rgba(148, 163, 184, 0.22)"
+_FIRST_RANK_PREFIX = "🏆 1º "
+
+COLOR_PALETTE: Dict[str, str] = {
     "Contexto": "#A78BFA",
     "Observado": "#8B5CF6",  # Violeta Vivo (Contraste alto no Light e Dark)
-    "Hist_Gradient_Boosting": "#0284C7",  # Azul Cobalto
-    "Random_Forest": "#059669",  # Verde Esmeralda
-    "Ridge_Linear": "#EA580C",  # Laranja Âmbar
     "Temperatura": "#F59E0B",  # Âmbar (Covariável Climática)
     "Geracao_FV": "#10B981",  # Esmeralda Claro (Covariável Solar FV)
+    **{k: v["color"] for k, v in MODEL_VISUAL_STYLES.items()},
 }
 
 MODEL_UI_META: Dict[str, Dict[str, Any]] = {
-    "Hist_Gradient_Boosting": {
-        "short": "HistGradientBoosting",
-        "color_label": "Azul",
-        "field": "pred_hgb_w",
-        "dash": "solid",
-        "pill_symbol": "━━",
-    },
-    "Random_Forest": {
-        "short": "Random Forest",
-        "color_label": "Verde",
-        "field": "pred_rf_w",
-        "dash": "dash",
-        "pill_symbol": "╌╌",
-    },
-    "Ridge_Linear": {
-        "short": "Ridge Linear",
-        "color_label": "Laranja",
-        "field": "pred_ridge_w",
-        "dash": "dot",
-        "pill_symbol": "┈┈",
-    },
+    k: {
+        "short": v["short"],
+        "color_label": v["color_label"],
+        "field": MODEL_PRED_FIELDS[k],
+        "dash": v["dash"],
+        "pill_symbol": v["pill_symbol"],
+    }
+    for k, v in MODEL_VISUAL_STYLES.items()
 }
 
 
@@ -91,7 +81,7 @@ def _add_cutoff_marker(fig: go.Figure, x_end: int, has_context: bool) -> None:
         xanchor="left",
         xshift=6,
         yanchor="top",
-        font=dict(color="#EF4444", size=12),
+        font={"color": "#EF4444", "size": 12},
         bgcolor="rgba(15, 23, 42, 0.55)",
     )
 
@@ -123,6 +113,7 @@ def _add_power_traces(
     post: Sequence[Dict[str, Any]],
     bench: Dict[str, Any],
     visibility: Dict[str, bool],
+    criterion: str = "accuracy_first",
 ) -> None:
     if ctx:
         ctx_bridge = list(ctx) + [post[0]]
@@ -132,7 +123,7 @@ def _add_power_traces(
                 y=[item["real_power_w"] for item in ctx_bridge],
                 mode="lines",
                 name="Contexto Pré-Corte (Real)",
-                line=dict(color=COLOR_PALETTE["Contexto"], width=2.2),
+                line={"color": COLOR_PALETTE["Contexto"], "width": 2.2},
                 customdata=[
                     [item.get("timestamp", ""), _relative_label(int(item["hour"]))]
                     for item in ctx_bridge
@@ -157,7 +148,7 @@ def _add_power_traces(
                 f"<span style='color:{COLOR_PALETTE['Observado']}'>"
                 "<b>Consumo Real Medido (W)</b></span>"
             ),
-            line=dict(color=COLOR_PALETTE["Observado"], width=2.8),
+            line={"color": COLOR_PALETTE["Observado"], "width": 2.8},
             fill="tozeroy",
             fillcolor="rgba(139, 92, 246, 0.08)",
             customdata=post_custom,
@@ -170,13 +161,17 @@ def _add_power_traces(
         col=1,
     )
 
-    ranked = rank_benchmarking_models(bench) if bench else [(k, {}) for k in MODEL_UI_META]
+    ranked = (
+        rank_benchmarking_models(bench, criterion=criterion)
+        if bench
+        else [(k, {}) for k in MODEL_UI_META]
+    )
     for idx, (m_key, _) in enumerate(ranked):
         if not visibility.get(m_key, True) or m_key not in MODEL_UI_META:
             continue
         meta = MODEL_UI_META[m_key]
         color = COLOR_PALETTE[m_key]
-        rank_prefix = "🏆 1º " if idx == 0 else f"{idx + 1}º "
+        rank_prefix = _FIRST_RANK_PREFIX if idx == 0 else f"{idx + 1}º "
         label = f"{rank_prefix}{meta['short']}"
         width = 2.6 if idx == 0 else 2.1
         fig.add_trace(
@@ -185,7 +180,7 @@ def _add_power_traces(
                 y=[item.get(meta["field"], 0.0) for item in post],
                 mode="lines",
                 name=f"<span style='color:{color}'><b>{label}</b></span>",
-                line=dict(color=color, dash=meta["dash"], width=width),
+                line={"color": color, "dash": meta["dash"], "width": width},
                 customdata=post_custom,
                 hovertemplate=f"{label}: <b>%{{y:.0f}} W</b><extra></extra>",
             ),
@@ -216,7 +211,7 @@ def _add_covariate_strip(
                 mode="lines",
                 name=f"{label} (Contexto)",
                 showlegend=False,
-                line=dict(color=active_color, width=1.8),
+                line={"color": active_color, "width": 1.8},
                 customdata=[
                     [item.get("timestamp", ""), _relative_label(int(item["hour"]))]
                     for item in ctx_bridge
@@ -231,9 +226,9 @@ def _add_covariate_strip(
         )
 
     post_line = (
-        dict(color=active_color, width=2.0)
+        {"color": active_color, "width": 2.0}
         if is_active
-        else dict(color="rgba(148, 163, 184, 0.34)", width=1.4, dash="dot")
+        else {"color": "rgba(148, 163, 184, 0.34)", "width": 1.4, "dash": "dot"}
     )
     status_txt = "Ativa no modelo" if is_active else "Desativada no modelo"
     fig.add_trace(
@@ -270,6 +265,8 @@ def build_zenodo_chart(
     show_ridge: bool = True,
     show_rf: bool = True,
     show_hgb: bool = True,
+    visible_models: Optional[Dict[str, bool]] = None,
+    criterion: str = "accuracy_first",
 ) -> go.Figure:
     """Constrói gráfico unificado: Potência (Real vs. 1h) + Covariáveis alinhadas ao corte."""
     ctx = forecast_data.get("context_sample", [])
@@ -299,16 +296,17 @@ def build_zenodo_chart(
         vertical_spacing=0.04,
     )
 
+    vis_map = dict(visible_models) if visible_models is not None else {}
+    vis_map.setdefault("Hist_Gradient_Boosting", show_hgb)
+    vis_map.setdefault("Random_Forest", show_rf)
+    vis_map.setdefault("Ridge_Linear", show_ridge)
     _add_power_traces(
         fig,
         ctx,
         post,
         forecast_data.get("models_benchmarking", {}),
-        {
-            "Hist_Gradient_Boosting": show_hgb,
-            "Random_Forest": show_rf,
-            "Ridge_Linear": show_ridge,
-        },
+        vis_map,
+        criterion=criterion,
     )
 
     next_row = 2
@@ -348,7 +346,7 @@ def build_zenodo_chart(
 
     fig.update_yaxes(
         title_text="Potência Elétrica (W)",
-        gridcolor="rgba(148, 163, 184, 0.22)",
+        gridcolor=_GRID_COLOR,
         row=1,
         col=1,
     )
@@ -366,19 +364,19 @@ def build_zenodo_chart(
             f"Consumo Real vs. Previsões 1h com Ponto de Corte — "
             f"{scenario_title} ({len(post)}h pós-corte)"
         ),
-        paper_bgcolor="rgba(0, 0, 0, 0)",
-        plot_bgcolor="rgba(0, 0, 0, 0)",
+        paper_bgcolor=_TRANSPARENT_BG,
+        plot_bgcolor=_TRANSPARENT_BG,
         hovermode="x unified",
-        legend=dict(
-            orientation="h",
-            yanchor="bottom",
-            y=1.02,
-            xanchor="center",
-            x=0.5,
-            font=dict(size=13),
-        ),
-        margin=dict(l=60, r=25, t=88, b=50),
-        height=690 if n_rows == 3 else (600 if n_rows == 2 else 500),
+        legend={
+            "orientation": "h",
+            "yanchor": "bottom",
+            "y": 1.02,
+            "xanchor": "center",
+            "x": 0.5,
+            "font": {"size": 13},
+        },
+        margin={"l": 60, "r": 25, "t": 88, "b": 50},
+        height={3: 690, 2: 600}.get(n_rows, 500),
     )
     return fig
 
@@ -397,7 +395,7 @@ def build_train_vs_test_chart(forecast_data: Dict[str, Any]) -> go.Figure:
     test_r2s: list[float] = []
 
     for idx, (m_key, info) in enumerate(rank_benchmarking_models(bench)):
-        prefix = "🏆 1º " if idx == 0 else f"{idx + 1}º "
+        prefix = _FIRST_RANK_PREFIX if idx == 0 else f"{idx + 1}º "
         short_name = MODEL_UI_META.get(m_key, {}).get("short", info.get("name", m_key))
         model_names.append(f"{prefix}{short_name}")
         train_m = info.get("train_metrics", {})
@@ -432,13 +430,13 @@ def build_train_vs_test_chart(forecast_data: Dict[str, Any]) -> go.Figure:
         title="Aprendizado: Erro no Treino vs. Teste — RMSE (Menor = Melhor)",
         barmode="group",
         yaxis_title="Erro Típico — RMSE (W)",
-        paper_bgcolor="rgba(0, 0, 0, 0)",
-        plot_bgcolor="rgba(0, 0, 0, 0)",
-        xaxis=dict(gridcolor="rgba(148, 163, 184, 0.22)"),
-        yaxis=dict(gridcolor="rgba(148, 163, 184, 0.22)"),
-        legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="center", x=0.5),
-        margin=dict(l=50, r=20, t=75, b=45),
-        height=380,
+        paper_bgcolor=_TRANSPARENT_BG,
+        plot_bgcolor=_TRANSPARENT_BG,
+        xaxis={"gridcolor": _GRID_COLOR},
+        yaxis={"gridcolor": _GRID_COLOR},
+        legend={"orientation": "h", "yanchor": "bottom", "y": 1.02, "xanchor": "center", "x": 0.5},
+        margin={"l": 50, "r": 20, "t": 75, "b": 65},
+        height=420,
     )
     return fig
 
@@ -454,7 +452,7 @@ def build_period_error_chart(forecast_data: Dict[str, Any]) -> go.Figure:
         periods = info.get("error_diagnostics", {}).get("period_breakdown", [])
         if not periods:
             continue
-        prefix = "🏆 1º " if idx == 0 else f"{idx + 1}º "
+        prefix = _FIRST_RANK_PREFIX if idx == 0 else f"{idx + 1}º "
         short_name = MODEL_UI_META.get(key, {}).get("short", info.get("name", key))
         fig.add_trace(
             go.Bar(
@@ -475,12 +473,19 @@ def build_period_error_chart(forecast_data: Dict[str, Any]) -> go.Figure:
         title="Erro por Período do Dia — MAE (Menor = Melhor)",
         barmode="group",
         yaxis_title="Erro Médio — MAE (W)",
-        paper_bgcolor="rgba(0, 0, 0, 0)",
-        plot_bgcolor="rgba(0, 0, 0, 0)",
-        xaxis=dict(gridcolor="rgba(148, 163, 184, 0.22)"),
-        yaxis=dict(gridcolor="rgba(148, 163, 184, 0.22)"),
-        legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="center", x=0.5),
-        margin=dict(l=50, r=20, t=75, b=45),
-        height=380,
+        paper_bgcolor=_TRANSPARENT_BG,
+        plot_bgcolor=_TRANSPARENT_BG,
+        xaxis={"gridcolor": _GRID_COLOR},
+        yaxis={"gridcolor": _GRID_COLOR},
+        legend={
+            "orientation": "h",
+            "yanchor": "top",
+            "y": -0.20,
+            "xanchor": "center",
+            "x": 0.5,
+            "font": {"size": 11},
+        },
+        margin={"l": 50, "r": 20, "t": 55, "b": 95},
+        height=420,
     )
     return fig

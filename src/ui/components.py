@@ -43,7 +43,8 @@ def apply_custom_styles() -> None:
         }
         .metric-delta {
             font-size: 12.5px;
-            color: #10B981;
+            color: var(--text-color);
+            opacity: 0.84;
             font-weight: 600;
             margin-top: 5px;
             line-height: 1.35;
@@ -449,6 +450,42 @@ TABLE_COLUMN_METADATA: Dict[str, Tuple[str, str]] = {
             "pode ser ajustado."
         ),
     ),
+    "Energia (mWh)": (
+        "Energia (mWh)",
+        (
+            "Energia elétrica computacional estimada (em miliwatt-hora) consumida pela CPU "
+            "para treinar o modelo e gerar as previsões (Critério 3 Zenodo). Menor = mais "
+            "eficiente."
+        ),
+    ),
+    "Modelo Base": (
+        "Modelo Base",
+        (
+            "Algoritmo individual (tabular ou neural) usado como membro especialista dentro "
+            "do Ensemble Stacking."
+        ),
+    ),
+    "Peso (%)": (
+        "Peso (%)",
+        (
+            "Participação relativa aprendida via TimeSeriesSplit (out-of-fold) que define "
+            "quanto cada modelo base contribui para a previsão final do Ensemble."
+        ),
+    ),
+    "Atributo": (
+        "Atributo",
+        (
+            "Variável de entrada (lag de consumo, temperatura, hora ou geração solar) "
+            "avaliada pela camada de seleção do Temporal Fusion Transformer (TFT)."
+        ),
+    ),
+    "Importância (%)": (
+        "Importância (%)",
+        (
+            "Peso percentual aprendido pelo TFT (Variable Selection Network) indicando o "
+            "grau de influência desse atributo na previsão final."
+        ),
+    ),
 }
 
 
@@ -476,12 +513,13 @@ def render_explained_dataframe(df: Any) -> None:
 
 _TERMINAL_LOG_KEY = "vscode_terminal_logs"
 _MAX_TERMINAL_LINES = 120
+_TIME_FMT = "%H:%M:%S"
 
 
 def append_terminal_log(message: str) -> None:
     """Adiciona uma ou mais linhas de log ao terminal em sessão (estilo VS Code)."""
     logs: List[str] = list(st.session_state.get(_TERMINAL_LOG_KEY, []))
-    stamp = datetime.now().strftime("%H:%M:%S")
+    stamp = datetime.now().strftime(_TIME_FMT)
     for raw_line in str(message).splitlines() or [""]:
         logs.append(f"[{stamp}] {raw_line}")
     if len(logs) > _MAX_TERMINAL_LINES:
@@ -492,7 +530,7 @@ def append_terminal_log(message: str) -> None:
 def clear_terminal_logs() -> None:
     """Limpa o buffer do terminal da barra lateral."""
     st.session_state[_TERMINAL_LOG_KEY] = [
-        f"[{datetime.now().strftime('%H:%M:%S')}] [Terminal] Log limpo. Aguardando ações..."
+        f"[{datetime.now().strftime(_TIME_FMT)}] [Terminal] Log limpo. Aguardando ações..."
     ]
 
 
@@ -501,7 +539,7 @@ def ensure_terminal_initialized(run_id: str, scenario: str) -> None:
     if _TERMINAL_LOG_KEY not in st.session_state:
         st.session_state[_TERMINAL_LOG_KEY] = [
             (
-                f"[{datetime.now().strftime('%H:%M:%S')}] "
+                f"[{datetime.now().strftime(_TIME_FMT)}] "
                 f"[System] Sessão iniciada · rodada={run_id or '-'} · cenário={scenario}"
             )
         ]
@@ -519,13 +557,14 @@ def _style_terminal_line(line: str) -> str:
         r'<span class="vscode-term-tag">\1</span>',
         escaped,
     )
+    cls = "vscode-term-line"
     if "[ERRO]" in escaped or "Traceback" in escaped or "Error:" in escaped:
-        return f'<div class="vscode-term-line vscode-term-err">{escaped}</div>'
-    if "✅" in escaped or "🏆" in escaped or "concluída" in escaped:
-        return f'<div class="vscode-term-line vscode-term-ok">{escaped}</div>'
-    if "-&gt;" in escaped or "⚠️" in escaped:
-        return f'<div class="vscode-term-line vscode-term-warn">{escaped}</div>'
-    return f'<div class="vscode-term-line">{escaped}</div>'
+        cls = "vscode-term-line vscode-term-err"
+    elif "✅" in escaped or "🏆" in escaped or "concluída" in escaped:
+        cls = "vscode-term-line vscode-term-ok"
+    elif "-&gt;" in escaped or "⚠️" in escaped:
+        cls = "vscode-term-line vscode-term-warn"
+    return f'<div class="{cls}">{escaped}</div>'
 
 
 def render_vscode_terminal() -> None:

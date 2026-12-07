@@ -75,6 +75,7 @@ def resolve_effective_feature_config(
     ]
     resolved["use_generation"] = False
     resolved["use_electrical_lags"] = False
+    resolved["use_intraday_slope"] = False
     return resolved
 
 
@@ -124,21 +125,31 @@ def build_post_cutoff_records(
     horizon_len: int,
     temp_values: Optional[Sequence[float]] = None,
     gen_values: Optional[Sequence[float]] = None,
+    pred_fields: Optional[Dict[str, str]] = None,
 ) -> List[Dict[str, Any]]:
     """Monta lista ordenada imediatamente pós-corte ([:horizon_len], hour >= 1)."""
+    fields_map = pred_fields or {
+        "Ridge_Linear": "pred_ridge_w",
+        "Random_Forest": "pred_rf_w",
+        "Extra_Trees": "pred_et_w",
+        "Hist_Gradient_Boosting": "pred_hgb_w",
+        "LSTM_Temporal": "pred_lstm_w",
+        "TFT_Temporal": "pred_tft_w",
+        "Ensemble_Stacking": "pred_ensemble_w",
+    }
     count = min(horizon_len, len(y_test))
     records: List[Dict[str, Any]] = []
     for idx in range(count):
-        records.append(
-            {
-                "hour": idx + 1,
-                "timestamp": timestamps[idx] if idx < len(timestamps) else f"t=+{idx + 1}h",
-                "real_power_w": round(float(y_test[idx]), 1),
-                "pred_ridge_w": round(float(preds_by_model["Ridge_Linear"][idx]), 1),
-                "pred_rf_w": round(float(preds_by_model["Random_Forest"][idx]), 1),
-                "pred_hgb_w": round(float(preds_by_model["Hist_Gradient_Boosting"][idx]), 1),
-                "temp_c": _extract_optional_series_val(temp_values, idx),
-                "gen_w": _extract_optional_series_val(gen_values, idx),
-            }
-        )
+        row: Dict[str, Any] = {
+            "hour": idx + 1,
+            "timestamp": timestamps[idx] if idx < len(timestamps) else f"t=+{idx + 1}h",
+            "real_power_w": round(float(y_test[idx]), 1),
+        }
+        for model_key, field_name in fields_map.items():
+            series = preds_by_model.get(model_key)
+            if series is not None and idx < len(series):
+                row[field_name] = round(float(series[idx]), 1)
+        row["temp_c"] = _extract_optional_series_val(temp_values, idx)
+        row["gen_w"] = _extract_optional_series_val(gen_values, idx)
+        records.append(row)
     return records

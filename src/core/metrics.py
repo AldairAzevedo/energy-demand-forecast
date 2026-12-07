@@ -4,9 +4,17 @@ from typing import Any, Dict
 
 import numpy as np
 
+_NOMINAL_CPU_POWER_W = 15.0
+
 
 class MetricsCalculator:
     """Calculadora de métricas de avaliação multi-critério para o desafio Zenodo 2025."""
+
+    @staticmethod
+    def estimate_energy_mwh(cpu_time_ms: float) -> float:
+        """Estima consumo energético computacional em mWh via tempo ativo de CPU."""
+        safe_cpu_ms = max(0.0, float(cpu_time_ms))
+        return round((safe_cpu_ms / 3_600_000.0) * (_NOMINAL_CPU_POWER_W * 1000.0), 4)
 
     @staticmethod
     def mse(y_true: np.ndarray, y_pred: np.ndarray) -> float:
@@ -43,9 +51,17 @@ class MetricsCalculator:
         train_time_ms: float = 0.0,
         inference_time_ms: float = 0.0,
         runtime_ms: float | None = None,
+        cpu_time_ms: float = 0.0,
+        energy_mwh: float | None = None,
     ) -> Dict[str, Any]:
-        """Calcula simultaneamente acurácia (RMSE, MAE, R²) e desempenho computacional."""
+        """Calcula acurácia (RMSE, MAE, R²), desempenho e eficiência energética."""
         total_ms = runtime_ms if runtime_ms is not None else (train_time_ms + inference_time_ms)
+        eff_cpu_ms = cpu_time_ms if cpu_time_ms > 0.0 else total_ms
+        eff_energy = (
+            energy_mwh
+            if energy_mwh is not None
+            else MetricsCalculator.estimate_energy_mwh(eff_cpu_ms)
+        )
         return {
             "mse": round(MetricsCalculator.mse(y_true, y_pred), 4),
             "rmse": round(MetricsCalculator.rmse(y_true, y_pred), 4),
@@ -54,4 +70,6 @@ class MetricsCalculator:
             "train_time_ms": round(train_time_ms, 2),
             "inference_time_ms": round(inference_time_ms, 2),
             "runtime_ms": round(total_ms, 2),
+            "cpu_time_ms": round(eff_cpu_ms, 2),
+            "energy_mwh": round(float(eff_energy), 4),
         }
