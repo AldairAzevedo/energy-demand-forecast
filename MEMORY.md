@@ -13,6 +13,7 @@
 * **Modelos & Engenharia:** `Ridge_Linear`, `Random_Forest`, `Extra_Trees`, `Hist_Gradient_Boosting`, `LSTM_Temporal`, `TFT_Temporal` (PyTorch CPU-only) e `Ensemble_Stacking` (OOF `TimeSeriesSplit`), mais inércia térmica (`temp_c`), sinal intra-hora `t-1` (5 min), *clipping* $\ge 0$, Auto-Tuning (`TimeSeriesSplit`) e XAI.
 * **Quality Gate:** Flake8 (0 erros, complexidade $\le 12$), Sonar Check (`scripts/sonar_check.py`: `S1192` e `S5713` com 0 warnings), Black + isort (100% formatado), Pytest (29/29 testes passando no Dev Container Linux, Python 3.12.11), `SonarSource.sonarlint-vscode` no Dev Container.
 * **Regras de Git:** A IA está **PROIBIDA de fazer push** e **só faz commit quando o usuário pedir expressamente**.
+* **Metadados GitHub (*About*):** `Previsão horária (1h) de consumo elétrico em Smart Buildings (Zenodo 2025) com Ridge, Random Forest, Extra Trees, HistGradientBoosting, Ensemble Stacking, LSTM e TFT, Auto-Tuning (TimeSeriesSplit), XAI e avaliação Multi-Critério (Acurácia, Tempo e Energia mWh). PGENE585 – PPGEE/UFAM.` (`Website`: `https://energy-demand-forecast-ufam.streamlit.app/`, `Topics`: `energy-forecasting`, `smart-building`, `machine-learning`, `ensemble`, `lstm`, `temporal-fusion-transformer`, `streamlit`, `zenodo-2025`).
 
 ---
 

@@ -15,6 +15,7 @@ A documentação deste repositório não é um artefato estático; ela é um com
 3. **Mudanças Arquiteturais:** Alteração na estrutura de pastas, novas camadas, refatorações significativas ou exclusão de componentes obsoletos.
 4. **Novos Comandos de Operação:** Qualquer novo comando de terminal, atalho de teste ou rotina de execução deve ser imediatamente documentado.
 5. **Atualização de Requisitos:** Alteração de dependências em `requirements.txt` ou configurações de ambiente.
+6. **Metadados do Repositório (GitHub *About* & *Topics*):** Sempre que houver evolução relevante de modelos, escopo ou métricas, sugerir ao usuário a atualização do texto de *About*, *Website* e *Topics* do GitHub (mantendo o registro atual em `MEMORY.md`).
 
 ---
 
