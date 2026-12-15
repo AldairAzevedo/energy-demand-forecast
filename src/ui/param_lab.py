@@ -280,9 +280,10 @@ def _build_learning_summary_rows(bench: Dict[str, Any]) -> List[Dict[str, Any]]:
 
 def _render_diagnostics_tab(zenodo_data: Dict[str, Any]) -> None:
     st.info(
-        "**Para que serve esta aba:** mostra se cada modelo realmente aprendeu o padrão ou se "
-        "apenas *decorou* o treino (**Overfitting**), além de revelar em quais horários ele "
-        "acerta mais e erra mais."
+        "**Para que serve esta aba:** mostra se cada modelo realmente aprendeu o padrão "
+        "(**Bom Ajuste**), se *decorou* o treino (**Overfitting / Sobreajuste**) ou se "
+        "*aprendeu pouco* (**Underfitting / Subajuste**), além de revelar em quais horários "
+        "ele acerta mais e erra mais."
     )
     bench = zenodo_data.get("models_benchmarking", {})
     if not bench:

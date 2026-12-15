@@ -108,13 +108,13 @@ def diagnose_learning_status(
     overfit_ratio = round(float(test_rmse) / safe_train_rmse, 2)
 
     if test_r2 < 0.75 and train_r2 < 0.80:
-        status = "Underfitting (Aprendeu Pouco)"
+        status = "Underfitting (Subajuste · Aprendeu Pouco)"
         summary = "Erro alto tanto no treino quanto no teste; faltam atributos ou flexibilidade."
     elif gap_r2_pct >= 6.0 or overfit_ratio >= 1.8:
-        status = "Overfitting (Decorou Treino)"
+        status = "Overfitting (Sobreajuste · Decorou Treino)"
         summary = "Acertou muito no treino, mas perdeu precisão ao enfrentar dados novos no teste."
     elif gap_r2_pct >= 3.0 or overfit_ratio >= 1.35:
-        status = "Leve Sobreajuste"
+        status = "Overfitting Leve (Leve Sobreajuste)"
         summary = "Treino perceptivelmente melhor que o teste; vale regularizar ou podar atributos."
     else:
         status = "Bom Ajuste (Equilibrado)"

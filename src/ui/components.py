@@ -363,8 +363,8 @@ TABLE_COLUMN_METADATA: Dict[str, Tuple[str, str]] = {
     "Diagnóstico": (
         "Diagnóstico",
         (
-            "Classificação automática Treino vs. Teste (Bom Ajuste, Leve Sobreajuste, "
-            "Overfitting ou Underfitting)."
+            "Classificação automática Treino vs. Teste (Bom Ajuste, Overfitting Leve, "
+            "Overfitting/Sobreajuste ou Underfitting/Subajuste)."
         ),
     ),
     "Lags (h)": (
