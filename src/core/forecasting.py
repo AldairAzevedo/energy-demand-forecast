@@ -118,6 +118,23 @@ def build_context_records(
     return records
 
 
+def _append_row_predictions(
+    row: Dict[str, Any],
+    idx: int,
+    preds_by_model: Dict[str, Sequence[float]],
+    fields_map: Dict[str, str],
+    bands_map: Dict[str, Tuple[Sequence[float], Sequence[float]]],
+) -> None:
+    for model_key, field_name in fields_map.items():
+        series = preds_by_model.get(model_key)
+        if series is not None and idx < len(series):
+            row[field_name] = round(float(series[idx]), 1)
+    for p_low_key, (low_seq, high_seq) in bands_map.items():
+        if idx < len(low_seq) and idx < len(high_seq):
+            row[f"{p_low_key}_p10_w"] = round(float(low_seq[idx]), 1)
+            row[f"{p_low_key}_p90_w"] = round(float(high_seq[idx]), 1)
+
+
 def build_post_cutoff_records(
     y_test: Sequence[float],
     preds_by_model: Dict[str, Sequence[float]],
@@ -126,6 +143,7 @@ def build_post_cutoff_records(
     temp_values: Optional[Sequence[float]] = None,
     gen_values: Optional[Sequence[float]] = None,
     pred_fields: Optional[Dict[str, str]] = None,
+    quantile_bands: Optional[Dict[str, Tuple[Sequence[float], Sequence[float]]]] = None,
 ) -> List[Dict[str, Any]]:
     """Monta lista ordenada imediatamente pós-corte ([:horizon_len], hour >= 1)."""
     fields_map = pred_fields or {
@@ -135,8 +153,10 @@ def build_post_cutoff_records(
         "Hist_Gradient_Boosting": "pred_hgb_w",
         "LSTM_Temporal": "pred_lstm_w",
         "TFT_Temporal": "pred_tft_w",
+        "Timestral_Foundation": "pred_timestral_w",
         "Ensemble_Stacking": "pred_ensemble_w",
     }
+    bands_map = quantile_bands or {}
     count = min(horizon_len, len(y_test))
     records: List[Dict[str, Any]] = []
     for idx in range(count):
@@ -145,10 +165,7 @@ def build_post_cutoff_records(
             "timestamp": timestamps[idx] if idx < len(timestamps) else f"t=+{idx + 1}h",
             "real_power_w": round(float(y_test[idx]), 1),
         }
-        for model_key, field_name in fields_map.items():
-            series = preds_by_model.get(model_key)
-            if series is not None and idx < len(series):
-                row[field_name] = round(float(series[idx]), 1)
+        _append_row_predictions(row, idx, preds_by_model, fields_map, bands_map)
         row["temp_c"] = _extract_optional_series_val(temp_values, idx)
         row["gen_w"] = _extract_optional_series_val(gen_values, idx)
         records.append(row)

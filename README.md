@@ -8,7 +8,7 @@
 [![Linter: Flake8](https://img.shields.io/badge/linter-flake8-green.svg)](https://flake8.pycqa.org/)
 [![Tests: Pytest](https://img.shields.io/badge/tests-pytest-blue.svg)](https://docs.pytest.org/)
 
-Aplicação acadêmica monolítica desenvolvida para a disciplina **PGENE585 – Transição Energética Sustentável e Mercados de Energia**, com foco exclusivo no desafio **Zenodo Smart Building (2025)**.
+Aplicação acadêmica monolítica desenvolvida para a disciplina **PGENE585 – Transição Energética Sustentável e Mercados de Energia**, com foco exclusivo no desafio **Zenodo Smart Building (2025)** — combinando ML Clássico, **Ensemble Stacking**, Deep Learning (**LSTM** e **TFT**) e o modelo fundacional *open-weight* **Mistral Timestral** (*Zero-Shot* com faixa de confiança **P10–P90**).
 
 ---
 
@@ -30,10 +30,10 @@ energy-demand-forecast/
 ├── scripts/                  # Scripts utilitários de formatação e verificação de qualidade
 ├── src/
 │   ├── core/                 # Domínio: métricas, diagnóstico, tuning, ensemble, sequências 3D e esquema
-│   ├── pipelines/            # Carga cross-dataset, ZenodoPipeline, HyperparameterTuner, LSTM/TFT e CLI
+│   ├── pipelines/            # Carga cross-dataset, ZenodoPipeline, HyperparameterTuner, LSTM/TFT, Timestral e CLI
 │   ├── ui/                   # Dashboard Streamlit, Laboratório (Auto-Tuning + XAI) e gráficos Plotly
 │   └── utils/                # I/O atômico JSON, banco de experimentos (Schema 1.3.0) e leitura resiliente
-├── tests/                    # Suíte completa de testes unitários e de integração (27 testes)
+├── tests/                    # Suíte completa de testes unitários e de integração (36 testes)
 ├── streamlit_app.py          # Ponto de entrada para Streamlit Community Cloud
 ├── .flake8                   # Configuração do linter estático e complexidade Sonar
 ├── pyproject.toml            # Configuração unificada do Black, isort e pytest
@@ -52,9 +52,9 @@ Todos os resultados do último treino (`zenodo_forecast_results.json`), o estado
   - Leitores resilientes para `data_v1.0.xlsx` (`8.760 h`), `data_v2.0.xlsx` (`960 h`, normalizando `ºC` e `˚C`) e `data_v4.1..4.3` (`72 h` de previsão climática + consumo real), mantendo horizonte estrito de **`1h` (passo único)** e *warm-up* causal sem vazamento (*data leakage*).
   - **3 Cenários Oficiais no Topo do Painel:** `v1.0 Split Interno (80/20)`, `Treino v1.0 → Teste v2.0` e `Treino v1+v2 → Teste v4 Oficial` (este último restringindo automaticamente atributos compatíveis com `v4`: `time`, `temp_c` e memória `≤ 24 h`).
 - **Hiperparâmetros de ML vs. Covariáveis (`src/core/parameter_schema.py`):**
-  - _Hiperparâmetros de ML (Configuráveis):_ Engenharia Temporal (`power_lags`, `rolling_mean_windows`, `rolling_std_windows`, `hour_sin/cos`, `hour_raw`, inércia térmica `temp_diff_1h`/`temp_roll_mean_6h`/`temp_diff_24h`, tendência intra-hora `t-1`), Auto-Tuning Temporal (`TimeSeriesSplit`) e Hiperparâmetros do Algoritmo (`Ridge`, `Random Forest`, `Extra Trees`, `HistGradientBoosting`, `LSTM_Temporal`, `TFT_Temporal`, `Ensemble_Stacking`).
+  - _Hiperparâmetros de ML (Configuráveis):_ Engenharia Temporal (`power_lags`, `rolling_mean_windows`, `rolling_std_windows`, `hour_sin/cos`, `hour_raw`, inércia térmica `temp_diff_1h`/`temp_roll_mean_6h`/`temp_diff_24h`, tendência intra-hora `t-1`), Auto-Tuning Temporal (`TimeSeriesSplit`) e Hiperparâmetros do Algoritmo (`Ridge`, `Random Forest`, `Extra Trees`, `HistGradientBoosting`, `LSTM_Temporal`, `TFT_Temporal`, `Timestral_Foundation` Zero-Shot da Mistral AI, `Ensemble_Stacking`).
   - _Covariáveis Exógenas (Imutáveis — On/Off):_ temperatura externa (`temp_c`), geração solar FV (`gen_w`) e grandezas elétricas defasadas (`voltage_lag_1`, `amperage_lag_1`); `power (W)` permanece sempre como alvo imutável (`y`), com *clipping* físico $\ge 0$.
-- **Modelos Avaliados, XAI, Campeões por Cenário & Limpeza (`src/core/diagnostics.py`, `src/utils/experiment_db.py`):** 7 modelos (`Ridge_Linear`, `Random_Forest`, `Extra_Trees`, `Hist_Gradient_Boosting`, `LSTM_Temporal`, `TFT_Temporal`, `Ensemble_Stacking` com opção `include_neural`) avaliados em Treino e Teste com **Eficiência Energética (`energy_mwh`)**, seletor entre **🎯 Maior Acurácia (Menor RMSE / MAE)** e **⚖️ Multi-Critério Oficial Zenodo (0–100)**, painel **XAI**, seleção isolada por `evaluation_scenario` e compactação de histórico (`🧹 Limpar Histórico`). Toda a trajetória metodológica está documentada em [`docs/EVOLUCAO_METODOLOGIA.md`](docs/EVOLUCAO_METODOLOGIA.md).
+- **Modelos Avaliados, XAI, Campeões por Cenário & Limpeza (`src/core/diagnostics.py`, `src/utils/experiment_db.py`):** 8 modelos (`Ridge_Linear`, `Random_Forest`, `Extra_Trees`, `Hist_Gradient_Boosting`, `LSTM_Temporal`, `TFT_Temporal`, `Timestral_Foundation` Zero-Shot da Mistral AI com faixa de confiança P10–P90, `Ensemble_Stacking` com `include_neural=True` e `include_timestral=True` por padrão) avaliados em Treino e Teste com **Eficiência Energética (`energy_mwh`)**, seletor entre **🎯 Maior Acurácia (Menor RMSE / MAE)** e **⚖️ Multi-Critério Oficial Zenodo (0–100)**, gráfico inicializando focado no **1º Campeão + Timestral** com legenda ordenada e tooltips explicativos, `use_generation=False` por padrão, painel **XAI**, seleção isolada por `evaluation_scenario` e compactação de histórico (`🧹 Limpar Histórico`). Toda a trajetória metodológica está documentada em [`docs/EVOLUCAO_METODOLOGIA.md`](docs/EVOLUCAO_METODOLOGIA.md).
 
 ---
 

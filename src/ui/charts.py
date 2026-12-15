@@ -123,6 +123,7 @@ def _add_power_traces(
                 y=[item["real_power_w"] for item in ctx_bridge],
                 mode="lines",
                 name="Contexto Pré-Corte (Real)",
+                legendrank=1,
                 line={"color": COLOR_PALETTE["Contexto"], "width": 2.2},
                 customdata=[
                     [item.get("timestamp", ""), _relative_label(int(item["hour"]))]
@@ -148,6 +149,7 @@ def _add_power_traces(
                 f"<span style='color:{COLOR_PALETTE['Observado']}'>"
                 "<b>Consumo Real Medido (W)</b></span>"
             ),
+            legendrank=2,
             line={"color": COLOR_PALETTE["Observado"], "width": 2.8},
             fill="tozeroy",
             fillcolor="rgba(139, 92, 246, 0.08)",
@@ -166,6 +168,44 @@ def _add_power_traces(
         if bench
         else [(k, {}) for k in MODEL_UI_META]
     )
+    has_band = (
+        visibility.get("Timestral_Foundation", True)
+        and post
+        and "pred_timestral_p10_w" in post[0]
+        and "pred_timestral_p90_w" in post[0]
+    )
+    timestral_idx = next(
+        (i for i, (m_key, _) in enumerate(ranked) if m_key == "Timestral_Foundation"),
+        len(ranked),
+    )
+    if has_band:
+        fig.add_trace(
+            go.Scatter(
+                x=post_hours,
+                y=[item.get("pred_timestral_p90_w", 0.0) for item in post],
+                mode="lines",
+                line={"width": 0},
+                showlegend=False,
+                hoverinfo="skip",
+            ),
+            row=1,
+            col=1,
+        )
+        fig.add_trace(
+            go.Scatter(
+                x=post_hours,
+                y=[item.get("pred_timestral_p10_w", 0.0) for item in post],
+                mode="lines",
+                line={"width": 0},
+                fill="tonexty",
+                fillcolor="rgba(245, 158, 11, 0.16)",
+                name="Faixa P10–P90 (Timestral)",
+                legendrank=10 + timestral_idx * 2 + 1,
+                hoverinfo="skip",
+            ),
+            row=1,
+            col=1,
+        )
     for idx, (m_key, _) in enumerate(ranked):
         if not visibility.get(m_key, True) or m_key not in MODEL_UI_META:
             continue
@@ -180,6 +220,7 @@ def _add_power_traces(
                 y=[item.get(meta["field"], 0.0) for item in post],
                 mode="lines",
                 name=f"<span style='color:{color}'><b>{label}</b></span>",
+                legendrank=10 + idx * 2,
                 line={"color": color, "dash": meta["dash"], "width": width},
                 customdata=post_custom,
                 hovertemplate=f"{label}: <b>%{{y:.0f}} W</b><extra></extra>",
@@ -369,6 +410,7 @@ def build_zenodo_chart(
         hovermode="x unified",
         legend={
             "orientation": "h",
+            "traceorder": "normal",
             "yanchor": "bottom",
             "y": 1.02,
             "xanchor": "center",

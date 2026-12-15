@@ -48,6 +48,7 @@ from src.core.parameter_schema import (
 from src.core.sequence_builder import resolve_effective_seq_len
 from src.pipelines.dataset_loader import load_hourly_series, load_v4_days
 from src.pipelines.neural_models import SequenceNeuralRegressor
+from src.pipelines.timestral_model import TimestralZeroShotRegressor
 from src.utils.file_resilience import read_bytes_resilient
 from src.utils.json_io import load_json, save_json
 
@@ -203,6 +204,43 @@ class ZenodoPipeline:
         )
 
     @staticmethod
+    def _build_ensemble_estimator(
+        hp: Dict[str, Any],
+        scenario: str,
+        feature_names: Optional[List[str]],
+        all_configs: Optional[Dict[str, Dict[str, Any]]],
+    ) -> TemporalEnsembleRegressor:
+        cfgs_src = all_configs or {}
+        base_keys: Tuple[str, ...] = (
+            "Ridge_Linear",
+            "Random_Forest",
+            "Extra_Trees",
+            "Hist_Gradient_Boosting",
+        )
+        if bool(hp.get("include_neural", False)):
+            base_keys = (*base_keys, "LSTM_Temporal", "TFT_Temporal")
+        if bool(hp.get("include_timestral", False)):
+            base_keys = (*base_keys, "Timestral_Foundation")
+        factories = {
+            bk: (
+                lambda k=bk, c=cfgs_src.get(bk, sanitize_model_config(bk, None)): (
+                    ZenodoPipeline._build_estimator(k, c, scenario=scenario)
+                )
+            )
+            for bk in base_keys
+        }
+        ctx_cols = [
+            idx for idx, name in enumerate(feature_names or []) if name in ("hour_sin", "hour_cos")
+        ]
+        return TemporalEnsembleRegressor(
+            base_factories=factories,
+            strategy=str(hp.get("strategy", "context_stacking")),
+            meta_alpha=float(hp.get("meta_alpha", 1.0)),
+            cv_splits=int(hp.get("cv_splits", 4)),
+            context_col_indices=ctx_cols,
+        )
+
+    @staticmethod
     def _build_estimator(
         model_key: str,
         cfg: Dict[str, Any],
@@ -237,6 +275,16 @@ class ZenodoPipeline:
                 n_jobs=n_jobs,
             )
 
+        if model_key == "Timestral_Foundation":
+            raw_ctx = int(hp.get("context_length", 168))
+            eff_ctx = min(raw_ctx, 168) if scenario == "v1_v2_to_v4" else raw_ctx
+            return TimestralZeroShotRegressor(
+                model_id=str(hp.get("model_id", "mistralai/Timestral-5M")),
+                context_length=eff_ctx,
+                use_covariates=bool(hp.get("use_covariates", True)),
+                feature_names=feature_names,
+            )
+
         if model_key in ("LSTM_Temporal", "TFT_Temporal"):
             eff_seq = resolve_effective_seq_len(scenario, int(hp.get("seq_len", 24)))
             return SequenceNeuralRegressor(
@@ -252,34 +300,8 @@ class ZenodoPipeline:
             )
 
         if model_key == "Ensemble_Stacking":
-            cfgs_src = all_configs or {}
-            base_keys: Tuple[str, ...] = (
-                "Ridge_Linear",
-                "Random_Forest",
-                "Extra_Trees",
-                "Hist_Gradient_Boosting",
-            )
-            if bool(hp.get("include_neural", False)):
-                base_keys = (*base_keys, "LSTM_Temporal", "TFT_Temporal")
-            factories = {
-                bk: (
-                    lambda k=bk, c=cfgs_src.get(bk, sanitize_model_config(bk, None)): (
-                        ZenodoPipeline._build_estimator(k, c, scenario=scenario)
-                    )
-                )
-                for bk in base_keys
-            }
-            ctx_cols = [
-                idx
-                for idx, name in enumerate(feature_names or [])
-                if name in ("hour_sin", "hour_cos")
-            ]
-            return TemporalEnsembleRegressor(
-                base_factories=factories,
-                strategy=str(hp.get("strategy", "context_stacking")),
-                meta_alpha=float(hp.get("meta_alpha", 1.0)),
-                cv_splits=int(hp.get("cv_splits", 4)),
-                context_col_indices=ctx_cols,
+            return ZenodoPipeline._build_ensemble_estimator(
+                hp, scenario, feature_names, all_configs
             )
 
         hgb_depth = int(hp["max_depth"])
@@ -310,7 +332,9 @@ class ZenodoPipeline:
 
         t_inf_start = time.perf_counter()
         cpu_inf_start = time.process_time()
-        if hasattr(model, "predict_with_context"):
+        if hasattr(model, "predict_series_with_quantiles"):
+            preds_test, _, _ = model.predict_series_with_quantiles(y_train, y_test, x_train, x_test)
+        elif hasattr(model, "predict_with_context"):
             preds_test = np.clip(model.predict_with_context(x_train, x_test), 0.0, None)
         else:
             preds_test = np.clip(model.predict(x_test), 0.0, None)
@@ -500,6 +524,8 @@ class ZenodoPipeline:
             bench_entry["ensemble_weights"] = estimator.get_model_weights()
         if hasattr(estimator, "get_xai_summary"):
             bench_entry["neural_xai"] = estimator.get_xai_summary(arrays["feature_names"])
+        if len(getattr(estimator, "last_p10_test", [])) > 0:
+            arrays["_quantile_band"] = (estimator.last_p10_test, estimator.last_p90_test)
         return bench_entry, preds_test, arrays
 
     @staticmethod
@@ -516,6 +542,7 @@ class ZenodoPipeline:
         predictions: Dict[str, np.ndarray],
         ref_arrays: Dict[str, Any],
         horizon_pref: int,
+        quantile_bands: Optional[Dict[str, Tuple[np.ndarray, np.ndarray]]] = None,
     ) -> Dict[str, Any]:
         ranked = rank_benchmarking_models(benchmarking)
         best_key = ranked[0][0]
@@ -533,6 +560,10 @@ class ZenodoPipeline:
             temp_values=self._extract_col_list(ctx_df, ctx_map["temp"]),
             gen_values=self._extract_col_list(ctx_df, ctx_map["gen"]),
         )
+        sliced_bands = {
+            k: (low[:horizon_len], high[:horizon_len])
+            for k, (low, high) in (quantile_bands or {}).items()
+        }
         post_sample = build_post_cutoff_records(
             y_test=y_test[:horizon_len],
             preds_by_model={k: predictions[k][:horizon_len] for k in MODEL_KEYS},
@@ -541,6 +572,7 @@ class ZenodoPipeline:
             temp_values=self._extract_col_list(test_df, test_map["temp"]),
             gen_values=self._extract_col_list(test_df, test_map["gen"]),
             pred_fields=MODEL_PRED_FIELDS,
+            quantile_bands=sliced_bands,
         )
 
         total_5min = sum(bundle[2] for bundle in tables.values())
@@ -648,6 +680,7 @@ class ZenodoPipeline:
 
         benchmarking: Dict[str, Any] = {}
         predictions: Dict[str, np.ndarray] = {}
+        quantile_bands: Dict[str, Tuple[np.ndarray, np.ndarray]] = {}
         ref_arrays: Optional[Dict[str, Any]] = None
         arrays_cache: Dict[str, Dict[str, Any]] = {}
 
@@ -663,6 +696,8 @@ class ZenodoPipeline:
             )
             benchmarking[key] = entry
             predictions[key] = preds
+            if "_quantile_band" in arrays:
+                quantile_bands["pred_timestral"] = arrays.pop("_quantile_band")
             m_entry = entry["metrics"]
             log(
                 f"    • {key}: RMSE={m_entry['rmse']:.1f} W | "
@@ -673,7 +708,13 @@ class ZenodoPipeline:
 
         assert ref_arrays is not None
         forecast_data = self._build_forecast_payload(
-            scenario, tables, benchmarking, predictions, ref_arrays, horizon_pref
+            scenario,
+            tables,
+            benchmarking,
+            predictions,
+            ref_arrays,
+            horizon_pref,
+            quantile_bands=quantile_bands,
         )
 
         self._store_memory_forecast(mem_key, forecast_data)

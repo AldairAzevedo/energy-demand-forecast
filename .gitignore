@@ -31,3 +31,6 @@ Desktop.ini
 ~$*.docx
 ~$*.xlsx
 *.tmp
+
+# Checkpoints pesados baixados sob demanda (Hugging Face)
+models/

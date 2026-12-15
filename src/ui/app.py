@@ -299,6 +299,52 @@ def _render_kpi_cards(
         )
 
 
+MODEL_DESCRIPTIONS: Dict[str, str] = {
+    "Ensemble_Stacking": (
+        "Comitê Meta-Modelo (Stacking OOF): junta as previsões dos outros modelos "
+        "(clássicos, redes neurais e/ou Timestral) para reduzir o erro final."
+    ),
+    "Extra_Trees": (
+        "Árvores Extremamente Aleatórias: cria várias árvores de decisão com cortes "
+        "aleatórios para capturar picos não lineares sem decorar ruído."
+    ),
+    "Hist_Gradient_Boosting": (
+        "Gradient Boosting em Histogramas: treina árvores em sequência onde cada nova "
+        "árvore corrige os erros da anterior."
+    ),
+    "Random_Forest": (
+        "Floresta Aleatória: combina várias árvores de decisão independentes "
+        "calculando a média das previsões."
+    ),
+    "Ridge_Linear": (
+        "Regressão Linear com Regularização L2: equação matemática direta e ultrarrápida "
+        "que pondera histórico e covariáveis sem pesos exagerados."
+    ),
+    "Timestral_Foundation": (
+        "Modelo Fundacional Deep Learning (Mistral AI): Transformer pré-treinado em bilhões "
+        "de séries que prevê em Zero-Shot e gera a faixa de incerteza P10–P90."
+    ),
+    "LSTM_Temporal": (
+        "Rede Neural Recorrente (Deep Learning): lê a sequência temporal passo a passo "
+        "mantendo memória de curto e longo prazo."
+    ),
+    "TFT_Temporal": (
+        "Temporal Fusion Transformer (Deep Learning): rede neural com camadas de atenção "
+        "temporal para ponderar horários e variáveis."
+    ),
+}
+
+
+def compute_default_visibility(
+    ranked_models: List[Tuple[str, Dict[str, Any]]],
+) -> Dict[str, bool]:
+    """Inicializa marcados apenas o 1º Campeão e o Timestral (Mistral Zero-Shot)."""
+    return {
+        m_key: (idx == 0 or m_key == "Timestral_Foundation")
+        for idx, (m_key, _) in enumerate(ranked_models)
+    }
+
+
 def _render_model_visibility_controls(
     ranked_models: List[Tuple[str, Dict[str, Any]]],
 ) -> Dict[str, bool]:
@@ -311,6 +357,7 @@ def _render_model_visibility_controls(
     if focus_winner:
         return {m_key: (idx == 0) for idx, (m_key, _) in enumerate(ranked_models)}
 
+    defaults = compute_default_visibility(ranked_models)
     visibility: Dict[str, bool] = {}
     n_cols = 4
     for start in range(0, len(ranked_models), n_cols):
@@ -321,13 +368,14 @@ def _render_model_visibility_controls(
             meta = ui_meta.get(m_key, {})
             prefix = "🏆 1º" if idx == 0 else f"{idx + 1}º"
             m_rmse = m_info.get("metrics", {}).get("rmse")
-            rmse_help = f"RMSE: {m_rmse:.1f} W" if m_rmse is not None else None
+            desc = MODEL_DESCRIPTIONS.get(m_key, meta.get("short", m_key))
+            model_help = f"{desc} (RMSE atual: {m_rmse:.1f} W)" if m_rmse is not None else desc
             with chk_cols[offset]:
                 visibility[m_key] = st.checkbox(
                     f"{prefix} {meta.get('short', m_key)} ({meta.get('color_label', '')})",
-                    value=True,
+                    value=defaults[m_key],
                     key=f"show_model_{m_key}",
-                    help=rmse_help,
+                    help=model_help,
                 )
     return visibility
 

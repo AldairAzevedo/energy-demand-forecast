@@ -69,3 +69,11 @@ def test_hyperparameter_tuner_runs_on_v1_internal(tmp_path) -> None:
     for key in MODEL_KEYS:
         if key in res["summary"]:
             assert res["summary"][key]["cv_rmse_w"] > 0.0
+
+
+def test_cycle_manager_exposes_zenodo_pipe_for_tuner(tmp_path) -> None:
+    from src.pipelines.cycle_manager import CycleManager
+
+    manager = CycleManager(str(tmp_path))
+    tuner = HyperparameterTuner(manager.zenodo_pipe)
+    assert tuner.pipeline is manager.zenodo_pipe

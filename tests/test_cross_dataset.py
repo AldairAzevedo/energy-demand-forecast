@@ -163,10 +163,14 @@ def test_cross_dataset_scenarios_cutoff_charts_and_compact(full_cross_dataset_en
     # Gráficos Plotly unificados em v1 (Potência+Temp+Solar) e v4 (Potência+Temp)
     fig_v1 = build_zenodo_chart(res_2["forecast"])
     fig_v4 = build_zenodo_chart(f4)
-    assert len(fig_v1.data) == 6 + len(MODEL_KEYS)
-    assert len(fig_v4.data) == 4 + len(MODEL_KEYS)
+    band_v1 = (
+        2 if "pred_timestral_p10_w" in res_2["forecast"]["recent_predictions_sample"][0] else 0
+    )
+    band_v4 = 2 if "pred_timestral_p10_w" in f4["recent_predictions_sample"][0] else 0
+    assert len(fig_v1.data) == 6 + len(MODEL_KEYS) + band_v1
+    assert len(fig_v4.data) == 4 + len(MODEL_KEYS) + band_v4
     winner_v1 = MODEL_UI_META[res_2["forecast"]["best_model_key"]]["short"]
-    assert f"🏆 1º {winner_v1}" in str(fig_v1.data[2].name)
+    assert f"🏆 1º {winner_v1}" in str(fig_v1.data[2 + band_v1].name)
 
     # Campeão de v1_internal_split deve ser run_0002, nunca misturado com v2 ou v4
     champ_v1 = manager.db.select_champion_run(

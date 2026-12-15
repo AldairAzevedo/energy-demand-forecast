@@ -86,6 +86,7 @@ def queue_lab_action(
 
 
 def _terminal_log_callback(message: str) -> None:
+    print(message, flush=True)
     components_module.append_terminal_log(message)
 
 
@@ -148,6 +149,28 @@ def _dispatch_reset_action(
     return None
 
 
+def _dispatch_covariate_toggle(
+    manager: CycleManager,
+    payload: Dict[str, Any],
+    scenario: str,
+) -> str:
+    configs = manager.db.load_active_configs()
+    use_temp = bool(payload.get("use_temperature", True))
+    use_gen = bool(payload.get("use_generation", True))
+    for key in MODEL_KEYS:
+        configs[key]["features"]["use_temperature"] = use_temp
+        configs[key]["features"]["use_generation"] = use_gen
+        configs[key]["split"]["evaluation_scenario"] = scenario
+    saved = manager.db.save_active_configs(configs)
+    _bump_ui_version()
+    temp_st = "ON" if use_temp else "OFF"
+    gen_st = "ON" if use_gen else "OFF"
+    state_lbl = f"Temperatura={temp_st} · Solar FV={gen_st}"
+    return _run_pipeline_action(
+        manager, saved, f"🎛️ Covariáveis atualizadas no gráfico ({state_lbl})!"
+    )
+
+
 def _dispatch_pending_action(
     manager: CycleManager,
     action_type: str,
@@ -176,25 +199,11 @@ def _dispatch_pending_action(
         )
 
     if action_type == "toggle_covariates":
-        configs = manager.db.load_active_configs()
-        use_temp = bool(payload.get("use_temperature", True))
-        use_gen = bool(payload.get("use_generation", True))
-        for key in MODEL_KEYS:
-            configs[key]["features"]["use_temperature"] = use_temp
-            configs[key]["features"]["use_generation"] = use_gen
-            configs[key]["split"]["evaluation_scenario"] = scenario
-        saved = manager.db.save_active_configs(configs)
-        _bump_ui_version()
-        temp_st = "ON" if use_temp else "OFF"
-        gen_st = "ON" if use_gen else "OFF"
-        state_lbl = f"Temperatura={temp_st} · Solar FV={gen_st}"
-        return _run_pipeline_action(
-            manager, saved, f"🎛️ Covariáveis atualizadas no gráfico ({state_lbl})!"
-        )
+        return _dispatch_covariate_toggle(manager, payload, scenario)
 
     if action_type == "auto_tune":
         base_configs = payload.get("configs") or manager.db.load_active_configs()
-        tuner = HyperparameterTuner(manager.pipeline)
+        tuner = HyperparameterTuner(manager.zenodo_pipe)
         tune_res = tuner.tune_all(base_configs, n_iter=12, callback=_terminal_log_callback)
         saved = manager.db.save_active_configs(tune_res["tuned_configs"])
         _bump_ui_version()
@@ -458,6 +467,31 @@ def _render_essential_hyperparams(
             )
         return out
 
+    if model_key == "Timestral_Foundation":
+        model_id = st.selectbox(
+            "Variante do Modelo (Hugging Face)",
+            options=["mistralai/Timestral-5M", "mistralai/Timestral-28M"],
+            index=0 if str(hp.get("model_id", "")) == "mistralai/Timestral-5M" else 1,
+            key=f"hp_tmid_{model_key}_{ver}",
+        )
+        st.caption(
+            "Timestral-5M (~21 MB) é ideal para CPU; Timestral-28M (~111 MB) tem maior capacidade."
+        )
+        ctx_len = st.number_input(
+            "Janela de Contexto Zero-Shot (context_length)",
+            min_value=24,
+            max_value=512,
+            value=int(hp.get("context_length", 168)),
+            step=24,
+            key=f"hp_tmctx_{model_key}_{ver}",
+        )
+        use_cov = st.checkbox(
+            "Usar Covariáveis Conhecidas no Timestral (temp_c, gen_w, hora)",
+            value=bool(hp.get("use_covariates", True)),
+            key=f"hp_tmcov_{model_key}_{ver}",
+        )
+        return {"model_id": model_id, "context_length": ctx_len, "use_covariates": use_cov}
+
     if model_key == "Ensemble_Stacking":
         strat = st.selectbox(
             "Estratégia de Combinação",
@@ -489,11 +523,20 @@ def _render_essential_hyperparams(
         )
         include_neural = st.checkbox(
             "Incluir LSTM & TFT no Ensemble (include_neural)",
-            value=bool(hp.get("include_neural", False)),
+            value=bool(hp.get("include_neural", True)),
             key=f"hp_inc_nn_{model_key}_{ver}",
             help=(
                 "Combina também as redes neurais LSTM e TFT dentro do Stacking OOF. "
                 "Aumenta o tempo de treino em CPU."
+            ),
+        )
+        include_timestral = st.checkbox(
+            "Incluir Timestral Zero-Shot no Ensemble (include_timestral)",
+            value=bool(hp.get("include_timestral", True)),
+            key=f"hp_inc_ts_{model_key}_{ver}",
+            help=(
+                "Inclui o modelo fundacional Mistral Timestral dentro do Stacking OOF. "
+                "Soma ~30-60s de inferência em CPU nos folds temporais."
             ),
         )
         return {
@@ -501,6 +544,7 @@ def _render_essential_hyperparams(
             "meta_alpha": meta_alpha,
             "cv_splits": cv_splits,
             "include_neural": include_neural,
+            "include_timestral": include_timestral,
         }
 
     max_iter = st.number_input(

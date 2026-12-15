@@ -7,6 +7,8 @@ openpyxl>=3.1.0
 # Redes Neurais Temporais (LSTM / TFT - no Streamlit Cloud usa wheel CPU)
 --extra-index-url https://download.pytorch.org/whl/cpu
 torch>=2.2.0
+# Modelo Fundacional Zero-Shot de Séries Temporais (Mistral AI)
+timestral @ git+https://github.com/mistralai/timestral.git
 
 # Visualização e Dashboard Web Monolítico
 matplotlib>=3.8.0

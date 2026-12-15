@@ -12,6 +12,7 @@ MODEL_KEYS: Tuple[str, ...] = (
     "Hist_Gradient_Boosting",
     "LSTM_Temporal",
     "TFT_Temporal",
+    "Timestral_Foundation",
     "Ensemble_Stacking",
 )
 
@@ -22,6 +23,7 @@ MODEL_DISPLAY_NAMES: Dict[str, str] = {
     "Hist_Gradient_Boosting": "HistGradientBoosting (Tabular)",
     "LSTM_Temporal": "LSTM Temporal (Rede Recorrente)",
     "TFT_Temporal": "TFT (Temporal Fusion Transformer)",
+    "Timestral_Foundation": "Timestral (Mistral Zero-Shot)",
     "Ensemble_Stacking": "Ensemble Stacking (Meta-Modelo)",
 }
 
@@ -32,6 +34,7 @@ MODEL_PRED_FIELDS: Dict[str, str] = {
     "Hist_Gradient_Boosting": "pred_hgb_w",
     "LSTM_Temporal": "pred_lstm_w",
     "TFT_Temporal": "pred_tft_w",
+    "Timestral_Foundation": "pred_timestral_w",
     "Ensemble_Stacking": "pred_ensemble_w",
 }
 
@@ -40,6 +43,14 @@ MODEL_VISUAL_STYLES: Dict[str, Dict[str, str]] = {
         "short": "Ensemble Stacking",
         "color": "#06B6D4",
         "color_label": "Ciano",
+        "dash": "solid",
+        "mpl_ls": "-",
+        "pill_symbol": "━━",
+    },
+    "Timestral_Foundation": {
+        "short": "Timestral (Mistral)",
+        "color": "#F59E0B",
+        "color_label": "Âmbar",
         "dash": "solid",
         "mpl_ls": "-",
         "pill_symbol": "━━",
@@ -130,11 +141,17 @@ DEFAULT_HYPERPARAMETERS: Dict[str, Dict[str, Any]] = {
         "epochs": 25,
         "learning_rate": 0.003,
     },
+    "Timestral_Foundation": {
+        "model_id": "mistralai/Timestral-5M",
+        "context_length": 168,
+        "use_covariates": True,
+    },
     "Ensemble_Stacking": {
         "strategy": "context_stacking",
         "meta_alpha": 1.0,
         "cv_splits": 4,
-        "include_neural": False,
+        "include_neural": True,
+        "include_timestral": True,
     },
 }
 
@@ -146,7 +163,7 @@ DEFAULT_FEATURE_PARAMS: Dict[str, Any] = {
     "use_raw_hour": False,
     "use_temperature": True,
     "use_thermal_dynamics": True,
-    "use_generation": True,
+    "use_generation": False,
     "use_electrical_lags": True,
     "use_intraday_slope": True,
 }
@@ -395,6 +412,18 @@ def _sanitize_hyperparameters(model_key: str, raw: Optional[Dict[str, Any]]) -> 
             base["num_heads"] = _clamp_int(src.get("num_heads"), defaults["num_heads"], 1, 8)
         return base
 
+    if model_key == "Timestral_Foundation":
+        allowed_ids = ("mistralai/Timestral-5M", "mistralai/Timestral-28M")
+        raw_id = str(src.get("model_id", defaults["model_id"])).strip()
+        model_id = raw_id if raw_id in allowed_ids else defaults["model_id"]
+        return {
+            "model_id": model_id,
+            "context_length": _clamp_int(
+                src.get("context_length"), defaults["context_length"], 24, 512
+            ),
+            "use_covariates": bool(src.get("use_covariates", defaults["use_covariates"])),
+        }
+
     if model_key == "Ensemble_Stacking":
         raw_strat = str(src.get("strategy", defaults["strategy"])).strip()
         strategy = (
@@ -407,6 +436,7 @@ def _sanitize_hyperparameters(model_key: str, raw: Optional[Dict[str, Any]]) -> 
             ),
             "cv_splits": _clamp_int(src.get("cv_splits"), defaults["cv_splits"], 2, 6),
             "include_neural": bool(src.get("include_neural", defaults["include_neural"])),
+            "include_timestral": bool(src.get("include_timestral", defaults["include_timestral"])),
         }
 
     return {

@@ -75,3 +75,17 @@ def test_ensemble_include_neural_option() -> None:
     )
     assert "LSTM_Temporal" in est.base_keys
     assert "TFT_Temporal" in est.base_keys
+
+
+def test_ensemble_include_timestral_option() -> None:
+    cfg = sanitize_model_config(
+        "Ensemble_Stacking", {"hyperparameters": {"include_timestral": True}}
+    )
+    assert cfg["hyperparameters"]["include_timestral"] is True
+    est = ZenodoPipeline._build_estimator(
+        "Ensemble_Stacking",
+        cfg,
+        feature_names=["hour_sin", "hour_cos"],
+        all_configs=get_default_all_configs(),
+    )
+    assert "Timestral_Foundation" in est.base_keys
