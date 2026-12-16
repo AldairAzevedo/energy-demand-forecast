@@ -37,5 +37,5 @@
 ---
 
 ## 🎯 3. Próximos Passos & Onde Parou
-* **Onde parou:** Integração do Mistral Timestral (Zero-Shot + P10–P90) e opção `include_timestral` no `Ensemble_Stacking` concluídas e validadas no Quality Gate.
+* **Onde parou:** Slides oficiais UFAM/PPGEE (18 slides PPTX/PDF com brasão da UFAM, 3 cenários HD com Temperatura/Solar FV, Diagnóstico Visual e Speaker Notes), eixo X 24h no Plotly e sincronização das tabelas de Diagnóstico concluídos e validados (`36/36`).
 * **Pronto para:** Reiniciar o Streamlit (`python -m streamlit run streamlit_app.py`) para uso ao vivo e, quando o usuário solicitar, realizar `git add .` + `git commit` (push manual pelo usuário).

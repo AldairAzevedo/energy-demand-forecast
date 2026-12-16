@@ -1,7 +1,11 @@
 """Componentes visuais reutilizáveis com foco em clareza cognitiva e UI/UX."""
 
 import html
+import json
+import logging
+import os
 import re
+import tempfile
 from datetime import datetime
 from typing import Any, Dict, List, Tuple
 
@@ -514,6 +518,28 @@ def render_explained_dataframe(df: Any) -> None:
 _TERMINAL_LOG_KEY = "vscode_terminal_logs"
 _MAX_TERMINAL_LINES = 120
 _TIME_FMT = "%H:%M:%S"
+_TERMINAL_CACHE_PATH = os.path.join(tempfile.gettempdir(), "pgene585_terminal_logs.json")
+_LOGGER = logging.getLogger(__name__)
+
+
+def _save_terminal_cache(logs: List[str]) -> None:
+    try:
+        with open(_TERMINAL_CACHE_PATH, "w", encoding="utf-8") as fh:
+            json.dump(logs[-_MAX_TERMINAL_LINES:], fh, ensure_ascii=False)
+    except OSError as exc:
+        _LOGGER.debug("Falha ao salvar cache de terminal: %s", exc)
+
+
+def _load_terminal_cache() -> List[str]:
+    try:
+        if os.path.exists(_TERMINAL_CACHE_PATH):
+            with open(_TERMINAL_CACHE_PATH, "r", encoding="utf-8") as fh:
+                data = json.load(fh)
+            if isinstance(data, list):
+                return [str(x) for x in data[-_MAX_TERMINAL_LINES:]]
+    except (OSError, ValueError) as exc:
+        _LOGGER.debug("Falha ao carregar cache de terminal: %s", exc)
+    return []
 
 
 def append_terminal_log(message: str) -> None:
@@ -525,24 +551,29 @@ def append_terminal_log(message: str) -> None:
     if len(logs) > _MAX_TERMINAL_LINES:
         logs = logs[-_MAX_TERMINAL_LINES:]
     st.session_state[_TERMINAL_LOG_KEY] = logs
+    _save_terminal_cache(logs)
 
 
 def clear_terminal_logs() -> None:
     """Limpa o buffer do terminal da barra lateral."""
-    st.session_state[_TERMINAL_LOG_KEY] = [
-        f"[{datetime.now().strftime(_TIME_FMT)}] [Terminal] Log limpo. Aguardando ações..."
-    ]
+    cleared = [f"[{datetime.now().strftime(_TIME_FMT)}] [Terminal] Log limpo. Aguardando ações..."]
+    st.session_state[_TERMINAL_LOG_KEY] = cleared
+    _save_terminal_cache(cleared)
 
 
 def ensure_terminal_initialized(run_id: str, scenario: str) -> None:
-    """Inicializa o terminal na primeira carga da sessão com o status atual."""
+    """Inicializa o terminal recuperando histórico salvo ou iniciando sessão atual."""
     if _TERMINAL_LOG_KEY not in st.session_state:
-        st.session_state[_TERMINAL_LOG_KEY] = [
-            (
+        cached = _load_terminal_cache()
+        if cached:
+            st.session_state[_TERMINAL_LOG_KEY] = cached
+        else:
+            init_line = (
                 f"[{datetime.now().strftime(_TIME_FMT)}] "
                 f"[System] Sessão iniciada · rodada={run_id or '-'} · cenário={scenario}"
             )
-        ]
+            st.session_state[_TERMINAL_LOG_KEY] = [init_line]
+            _save_terminal_cache([init_line])
 
 
 def _style_terminal_line(line: str) -> str:

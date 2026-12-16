@@ -37,9 +37,15 @@ def _relative_label(hour: int) -> str:
 
 
 def _build_axis_ticks(combined: Sequence[Dict[str, Any]]) -> Tuple[List[int], List[str]]:
-    """Seleciona até 10 marcas espaçadas uniformemente no eixo X (Dia · Hora)."""
+    """Seleciona marcas de 24h em 24h (dias relativos ao corte) no eixo X."""
     if not combined:
         return [], []
+    day_items = [item for item in combined if int(item["hour"]) % 24 == 0]
+    if len(day_items) >= 2:
+        tickvals = [int(item["hour"]) for item in day_items]
+        ticktext = ["0h (Corte)" if h == 0 else f"{h:+d}h ({h // 24:+d}d)" for h in tickvals]
+        return tickvals, ticktext
+
     n_pts = len(combined)
     n_ticks = min(10, n_pts)
     if n_ticks == 1:
@@ -423,7 +429,9 @@ def build_zenodo_chart(
     return fig
 
 
-def build_train_vs_test_chart(forecast_data: Dict[str, Any]) -> go.Figure:
+def build_train_vs_test_chart(
+    forecast_data: Dict[str, Any], criterion: str = "accuracy_first"
+) -> go.Figure:
     """Compara erro RMSE no Treino vs. no Teste por modelo (detector visual de overfitting)."""
     fig = go.Figure()
     bench = forecast_data.get("models_benchmarking", {})
@@ -436,7 +444,7 @@ def build_train_vs_test_chart(forecast_data: Dict[str, Any]) -> go.Figure:
     train_r2s: list[float] = []
     test_r2s: list[float] = []
 
-    for idx, (m_key, info) in enumerate(rank_benchmarking_models(bench)):
+    for idx, (m_key, info) in enumerate(rank_benchmarking_models(bench, criterion=criterion)):
         prefix = _FIRST_RANK_PREFIX if idx == 0 else f"{idx + 1}º "
         short_name = MODEL_UI_META.get(m_key, {}).get("short", info.get("name", m_key))
         model_names.append(f"{prefix}{short_name}")
@@ -483,14 +491,16 @@ def build_train_vs_test_chart(forecast_data: Dict[str, Any]) -> go.Figure:
     return fig
 
 
-def build_period_error_chart(forecast_data: Dict[str, Any]) -> go.Figure:
+def build_period_error_chart(
+    forecast_data: Dict[str, Any], criterion: str = "accuracy_first"
+) -> go.Figure:
     """Mostra em qual turno do dia cada modelo erra mais ou acerta mais (MAE em Watts)."""
     fig = go.Figure()
     bench = forecast_data.get("models_benchmarking", {})
     if not bench:
         return fig
 
-    for idx, (key, info) in enumerate(rank_benchmarking_models(bench)):
+    for idx, (key, info) in enumerate(rank_benchmarking_models(bench, criterion=criterion)):
         periods = info.get("error_diagnostics", {}).get("period_breakdown", [])
         if not periods:
             continue

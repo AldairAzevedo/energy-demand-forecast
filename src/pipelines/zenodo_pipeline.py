@@ -728,15 +728,60 @@ class ZenodoPipeline:
             self._export_figure(forecast_data)
         return forecast_data
 
-    def _export_figure(self, forecast_data: Dict[str, Any]) -> None:
-        """Gera e salva figura 300 DPI com contexto pré-corte, linha de corte e previsões."""
-        os.makedirs(self.results_dir, exist_ok=True)
-        fig = Figure(figsize=(14, 5.5))
-        FigureCanvasAgg(fig)
-        ax = fig.add_subplot(111)
+    @staticmethod
+    def _plot_covariate_strip(
+        ax_cov: Any,
+        ctx: List[Dict[str, Any]],
+        post: List[Dict[str, Any]],
+        field: str,
+        y_label: str,
+        color: str,
+        is_active: bool,
+    ) -> None:
+        if ctx:
+            bridge = ctx + [post[0]]
+            ax_cov.plot(
+                [item["hour"] for item in bridge],
+                [item.get(field) for item in bridge],
+                color=color,
+                linewidth=1.6,
+                alpha=0.9,
+            )
+        if post:
+            x_post = [item["hour"] for item in post]
+            y_post = [item.get(field) for item in post]
+            post_color = color if is_active else "#94A3B8"
+            post_ls = "-" if is_active else ":"
+            ax_cov.plot(x_post, y_post, color=post_color, linestyle=post_ls, linewidth=1.7)
+            if is_active:
+                ax_cov.fill_between(
+                    x_post,
+                    [float(v or 0.0) for v in y_post],
+                    0.0,
+                    color=color,
+                    alpha=0.12,
+                )
+        ax_cov.axvline(x=0.5, color="#EF4444", linestyle="--", linewidth=1.4)
+        ax_cov.set_ylabel(y_label, fontsize=9.5)
+        ax_cov.grid(True, linestyle="--", alpha=0.4)
 
+    def _export_figure(self, forecast_data: Dict[str, Any]) -> None:
+        """Gera e salva figura 350 DPI com potência, temperatura e solar FV."""
+        os.makedirs(self.results_dir, exist_ok=True)
         ctx = forecast_data.get("context_sample", [])
         post = forecast_data.get("recent_predictions_sample", [])
+        combined = ctx + post
+        has_temp = any(item.get("temp_c") is not None for item in combined)
+        has_gen = any(item.get("gen_w") is not None for item in combined)
+        ratios = [3.0] + ([1.0] if has_temp else []) + ([1.0] if has_gen else [])
+        n_rows = len(ratios)
+
+        fig = Figure(figsize=(14, {1: 5.5, 2: 6.8, 3: 7.8}.get(n_rows, 5.5)))
+        FigureCanvasAgg(fig)
+        axes = fig.subplots(n_rows, 1, sharex=True, gridspec_kw={"height_ratios": ratios})
+        if n_rows == 1:
+            axes = [axes]
+        ax = axes[0]
 
         if ctx:
             x_ctx = [item["hour"] for item in ctx]
@@ -760,15 +805,19 @@ class ZenodoPipeline:
         )
         bench = forecast_data.get("models_benchmarking", {})
         ranked = (
-            rank_benchmarking_models(bench) if bench else [(k, {}) for k in MODEL_VISUAL_STYLES]
+            rank_benchmarking_models(bench, criterion="accuracy_first")
+            if bench
+            else [(k, {}) for k in MODEL_VISUAL_STYLES]
         )
         for idx, (m_key, _) in enumerate(ranked):
+            if idx != 0 and m_key != "Timestral_Foundation":
+                continue
             style = MODEL_VISUAL_STYLES.get(m_key)
             field = MODEL_PRED_FIELDS.get(m_key)
             if not style or not field or not post or field not in post[0]:
                 continue
-            rank_tag = "1º Campeão" if idx == 0 else f"{idx + 1}º"
-            lw = 2.2 if idx == 0 else 1.8
+            rank_tag = "1º Maior Acurácia" if idx == 0 else f"{idx + 1}º"
+            lw = 2.4 if idx == 0 else 2.0
             ax.plot(
                 x_post,
                 [item[field] for item in post],
@@ -777,19 +826,73 @@ class ZenodoPipeline:
                 linestyle=style["mpl_ls"],
                 linewidth=lw,
             )
+            if (
+                m_key == "Timestral_Foundation"
+                and "pred_timestral_p10_w" in post[0]
+                and "pred_timestral_p90_w" in post[0]
+            ):
+                ax.fill_between(
+                    x_post,
+                    [item["pred_timestral_p10_w"] for item in post],
+                    [item["pred_timestral_p90_w"] for item in post],
+                    color=style["color"],
+                    alpha=0.16,
+                    label="Faixa P10–P90 (Timestral)",
+                )
 
         ax.axvline(x=0.5, color="#EF4444", linestyle="--", linewidth=1.6, label="Ponto de Corte")
         sc_label = forecast_data.get("scenario_label", "Zenodo 2025")
+        n_total = len(ranked)
         ax.set_title(
-            f"{sc_label} — Previsão 1h com Ponto de Corte",
-            fontsize=13,
+            f"{sc_label} — 1º Maior Acurácia vs. Timestral (entre {n_total} modelos avaliados)",
+            fontsize=12.5,
             fontweight="bold",
+            pad=46,
         )
-        ax.set_xlabel("Tempo Relativo ao Ponto de Corte (horas)", fontsize=11)
-        ax.set_ylabel("Potência Ativa Consumida (W)", fontsize=11)
+        ax.set_ylabel("Potência Ativa (W)", fontsize=10.5)
         ax.grid(True, linestyle="--", alpha=0.45)
-        ax.legend(loc="upper right", framealpha=0.95)
+        ax.legend(
+            loc="lower center",
+            bbox_to_anchor=(0.5, 1.02),
+            ncol=3,
+            framealpha=0.95,
+            fontsize=9.5,
+        )
+
+        active_cov = forecast_data.get("active_covariates", {})
+        next_ax = 1
+        if has_temp:
+            self._plot_covariate_strip(
+                axes[next_ax],
+                ctx,
+                post,
+                "temp_c",
+                "Temp (°C)",
+                "#F59E0B",
+                bool(active_cov.get("use_temperature", True)),
+            )
+            next_ax += 1
+        if has_gen:
+            self._plot_covariate_strip(
+                axes[next_ax],
+                ctx,
+                post,
+                "gen_w",
+                "Solar FV (W)",
+                "#10B981",
+                bool(active_cov.get("use_generation", True)),
+            )
+
+        ax_bottom = axes[-1]
+        ax_bottom.set_xlabel("Tempo Relativo ao Ponto de Corte (horas e dias)", fontsize=10.5)
+        min_h = int(ctx[0]["hour"]) if ctx else 0
+        max_h = int(post[-1]["hour"]) if post else 24
+        start_tick = (min_h // 24) * 24
+        ticks = list(range(start_tick, max_h + 1, 24))
+        tick_labels = ["0h" if h == 0 else f"{h:+d}h\n({h // 24:+d}d)" for h in ticks]
+        ax_bottom.set_xticks(ticks)
+        ax_bottom.set_xticklabels(tick_labels, fontsize=9)
         fig.tight_layout()
 
         fig_path = os.path.join(self.results_dir, "zenodo_forecast.png")
-        fig.savefig(fig_path, dpi=300, bbox_inches="tight")
+        fig.savefig(fig_path, dpi=350, bbox_inches="tight")

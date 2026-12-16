@@ -1,6 +1,6 @@
 {
   "schema_version": "1.3.0",
-  "updated_at": "2026-12-15T02:32:42+00:00",
+  "updated_at": "2026-12-16T02:07:22+00:00",
   "active_scenario": "v1_internal_split",
   "selection_criterion": "multi_criteria",
   "best_by_model": {

@@ -253,9 +253,11 @@ def process_pending_action(root_dir: str) -> None:
     st.rerun()
 
 
-def _build_learning_summary_rows(bench: Dict[str, Any]) -> List[Dict[str, Any]]:
+def _build_learning_summary_rows(
+    bench: Dict[str, Any], criterion: str = "accuracy_first"
+) -> List[Dict[str, Any]]:
     rows: List[Dict[str, Any]] = []
-    for idx, (key, info) in enumerate(rank_benchmarking_models(bench)):
+    for idx, (key, info) in enumerate(rank_benchmarking_models(bench, criterion=criterion)):
         tr = info.get("train_metrics", {})
         te = info.get("metrics", {})
         diag = info.get("learning_diagnosis", {})
@@ -290,21 +292,28 @@ def _render_diagnostics_tab(zenodo_data: Dict[str, Any]) -> None:
         st.warning("Execute o pipeline ao menos uma vez para visualizar o diagnóstico.")
         return
 
+    criterion = str(st.session_state.get("ranking_criterion", "accuracy_first"))
     col_g1, col_g2 = st.columns(2)
     with col_g1:
-        st.plotly_chart(charts_module.build_train_vs_test_chart(zenodo_data), width="stretch")
+        st.plotly_chart(
+            charts_module.build_train_vs_test_chart(zenodo_data, criterion=criterion),
+            width="stretch",
+        )
         st.caption(
             "💡 Barra verde muito menor que a azul indica **Overfitting** (foi ótimo no passado "
             "do treino, mas perdeu precisão nos dados novos do teste)."
         )
     with col_g2:
-        st.plotly_chart(charts_module.build_period_error_chart(zenodo_data), width="stretch")
+        st.plotly_chart(
+            charts_module.build_period_error_chart(zenodo_data, criterion=criterion),
+            width="stretch",
+        )
         st.caption(
             "💡 Mostra em qual turno do dia o erro médio absoluto (**MAE**) é maior para ajudar a "
             "decidir quais variáveis ou lags testar."
         )
 
-    summary_rows = _build_learning_summary_rows(bench)
+    summary_rows = _build_learning_summary_rows(bench, criterion=criterion)
     if summary_rows:
         components_module.render_explained_dataframe(pd.DataFrame(summary_rows))
 
@@ -618,7 +627,7 @@ def _render_advanced_tuning_expander(
         )
         st.caption(
             f"Divisão atual ({train_pct}% treino / {100 - train_pct}% teste no cenário v1.0), "
-            "aplicada aos 3 modelos para comparação justa."
+            "aplicada aos 8 modelos para comparação justa."
         )
 
         seed = st.number_input(
