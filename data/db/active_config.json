@@ -1,6 +1,6 @@
 {
   "schema_version": "1.3.0",
-  "updated_at": "2026-12-16T02:07:22+00:00",
+  "updated_at": "2026-12-17T01:11:59+00:00",
   "configs": {
     "Ridge_Linear": {
       "model_key": "Ridge_Linear",
@@ -15,7 +15,7 @@
         "use_raw_hour": false,
         "use_temperature": true,
         "use_thermal_dynamics": true,
-        "use_generation": false,
+        "use_generation": true,
         "use_electrical_lags": true,
         "use_intraday_slope": true
       },
@@ -39,7 +39,7 @@
         "rolling_std_windows": [],
         "use_cyclical_hour": true,
         "use_raw_hour": false,
-        "use_temperature": true,
+        "use_temperature": false,
         "use_thermal_dynamics": true,
         "use_generation": false,
         "use_electrical_lags": false,
@@ -93,9 +93,9 @@
         "horizon_hours": 168
       },
       "hyperparameters": {
-        "n_estimators": 300,
-        "max_depth": 14,
-        "min_samples_leaf": 6
+        "n_estimators": 150,
+        "max_depth": 18,
+        "min_samples_leaf": 2
       }
     },
     "Hist_Gradient_Boosting": {
@@ -162,7 +162,7 @@
         "use_raw_hour": false,
         "use_temperature": true,
         "use_thermal_dynamics": true,
-        "use_generation": false,
+        "use_generation": true,
         "use_electrical_lags": true,
         "use_intraday_slope": true
       },
@@ -203,7 +203,7 @@
         ],
         "use_cyclical_hour": true,
         "use_raw_hour": false,
-        "use_temperature": true,
+        "use_temperature": false,
         "use_thermal_dynamics": true,
         "use_generation": false,
         "use_electrical_lags": true,
@@ -248,7 +248,7 @@
         "use_raw_hour": false,
         "use_temperature": true,
         "use_thermal_dynamics": true,
-        "use_generation": false,
+        "use_generation": true,
         "use_electrical_lags": true,
         "use_intraday_slope": true
       },
