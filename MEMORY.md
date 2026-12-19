@@ -52,6 +52,6 @@
 
 ## 🎯 3. Próximos Passos & Onde Parou
 * **Onde parou:** Relatório acadêmico (DOCX e PDF) e os dois botões de download prontos e validados (`44/44`) e commitados a pedido do usuário. Slides (18) inalterados.
-* **Dev Container:** volume com nome fixo configurado; falta o usuário desativar o volume automático da extensão, fazer o rebuild e apagar o volume antigo. O rebuild remove o LibreOffice instalado à mão (README, seção 4.3).
+* **Dev Container:** volume com nome fixo configurado, volume automático da extensão desativado no VS Code do usuário, contêiner reconstruído e volume antigo removido (19/12/2026). O LibreOffice foi reinstalado; um novo rebuild o remove (README, seção 4.3).
 * **Segurança:** Auditoria de 19/12/2026 sem segredos expostos; `.gitignore` agora cobre `.env`, `.env.*` e `.streamlit/secrets.toml` (commit `7d460f6`).
 * **Pronto para:** Reiniciar o Streamlit (`python -m streamlit run streamlit_app.py`) para uso ao vivo e, quando o usuário solicitar, realizar `git add .` + `git commit` (push manual pelo usuário).
