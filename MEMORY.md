@@ -17,13 +17,7 @@
 
 ---
 
-## 🕒 2. Últimas Atividades Realizadas (Janela Deslizante: Últimas 4)
-
-### [Atividade 5] — Nome Fixo do Volume do Dev Container
-* **Data:** 19/12/2026
-* **O que foi feito:** Volume `vscode-state-energy-demand-forecast` declarado em `mounts` (montado em `~/.vscode-server/data/User`) e `Dockerfile` mínimo que cria a pasta com dono `vscode`. Mesmo padrão nos dois projetos da disciplina; criação do contêiner testada com a CLI `devcontainer`.
-* **Atenção:** o volume com sufixo aleatório é criado pela extensão Dev Containers e só deixa de existir com `"dev.containers.stateVolume.enabled": false` no `settings.json` do usuário, antes do rebuild.
-* **Arquivos Chave:** `.devcontainer/{devcontainer.json,Dockerfile}`, `README.md`.
+## 🕒 2. Últimas Atividades Realizadas (Janela Deslizante: Últimas 3)
 
 ### [Atividade 3] — Relatório Acadêmico em DOCX e PDF + Downloads
 * **Data:** 19/12/2026
@@ -52,6 +46,5 @@
 
 ## 🎯 3. Próximos Passos & Onde Parou
 * **Onde parou:** Relatório acadêmico (DOCX e PDF) e os dois botões de download prontos e validados (`44/44`) e commitados a pedido do usuário. Slides (18) inalterados.
-* **Dev Container:** volume com nome fixo configurado, volume automático da extensão desativado no VS Code do usuário, contêiner reconstruído e volume antigo removido (19/12/2026). O LibreOffice foi reinstalado; um novo rebuild o remove (README, seção 4.3).
 * **Segurança:** Auditoria de 19/12/2026 sem segredos expostos; `.gitignore` agora cobre `.env`, `.env.*` e `.streamlit/secrets.toml` (commit `7d460f6`).
 * **Pronto para:** Reiniciar o Streamlit (`python -m streamlit run streamlit_app.py`) para uso ao vivo e, quando o usuário solicitar, realizar `git add .` + `git commit` (push manual pelo usuário).

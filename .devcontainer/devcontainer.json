@@ -1,14 +1,12 @@
 {
   "name": "energy-demand-forecast (Python 3.12)",
-  "build": {
-    "dockerfile": "Dockerfile"
-  },
+  "image": "mcr.microsoft.com/devcontainers/python:1-3.12-bookworm",
   "runArgs": [
     "--name",
     "energy-demand-forecast"
   ],
   "mounts": [
-    "source=vscode-state-energy-demand-forecast,target=/home/vscode/.vscode-server/data/User,type=volume"
+    "source=vscode-state-energy-demand-forecast,target=/home/vscode,type=volume"
   ],
   "customizations": {
     "vscode": {
