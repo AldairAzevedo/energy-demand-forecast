@@ -17,7 +17,13 @@
 
 ---
 
-## 🕒 2. Últimas Atividades Realizadas (Janela Deslizante: Últimas 3)
+## 🕒 2. Últimas Atividades Realizadas (Janela Deslizante: Últimas 4)
+
+### [Atividade 5] — Nome Fixo do Volume do Dev Container
+* **Data:** 19/12/2026
+* **O que foi feito:** Volume `vscode-state-energy-demand-forecast` declarado em `mounts` (montado em `~/.vscode-server/data/User`) e `Dockerfile` mínimo que cria a pasta com dono `vscode`. Mesmo padrão nos dois projetos da disciplina; criação do contêiner testada com a CLI `devcontainer`.
+* **Atenção:** o volume com sufixo aleatório é criado pela extensão Dev Containers e só deixa de existir com `"dev.containers.stateVolume.enabled": false` no `settings.json` do usuário, antes do rebuild.
+* **Arquivos Chave:** `.devcontainer/{devcontainer.json,Dockerfile}`, `README.md`.
 
 ### [Atividade 3] — Relatório Acadêmico em DOCX e PDF + Downloads
 * **Data:** 19/12/2026
@@ -37,6 +43,7 @@
   - Mantidos todos os avanços anteriores: Tuning Temporal (`TimeSeriesSplit`), `Extra_Trees`, `Ensemble_Stacking` (`include_neural`), `LSTM`/`TFT`, XAI, `energy_mwh`, `sonar_check.py` e slides PPTX/PDF.
 * **Arquivos Chave:** `src/pipelines/timestral_model.py`, `src/core/parameter_schema.py`, `src/core/forecasting.py`, `src/ui/charts.py`, `src/ui/param_lab.py`, `tests/test_timestral.py`.
 
+* *(Compactada)* [Atividade 4] — 19/12/2026: Verificação de autoria dos 61 commits (`main` e `versao-completa-cmu-zenodo`): todos exclusivamente de Aldair Azevedo, sem coautoria. A barra lateral *Contributors* do GitHub exibe dado desatualizado; não reescrever o histórico, a pendência é com o suporte do GitHub.
 * *(Compactada)* [Atividade -2] — 06/12/2026: `.cursorrules` substituído por `GEMINI.md` + commit (`GEMINI.md`).
 * *(Compactada)* [Atividade -1] — 21/11/2026: Nome fixo `energy-demand-forecast` e Python 3.12 no Dev Container (`.devcontainer/devcontainer.json`).
 * *(Compactada)* [Atividade 1] — 14/11/2026: Cross-Dataset (`v1`, `v2`, `v4`), gráfico Ponto de Corte + Covariáveis (`src/core/forecasting.py`, `src/ui/*`).
@@ -45,5 +52,6 @@
 
 ## 🎯 3. Próximos Passos & Onde Parou
 * **Onde parou:** Relatório acadêmico (DOCX e PDF) e os dois botões de download prontos e validados (`44/44`) e commitados a pedido do usuário. Slides (18) inalterados.
+* **Dev Container:** volume com nome fixo configurado; falta o usuário desativar o volume automático da extensão, fazer o rebuild e apagar o volume antigo. O rebuild remove o LibreOffice instalado à mão (README, seção 4.3).
 * **Segurança:** Auditoria de 19/12/2026 sem segredos expostos; `.gitignore` agora cobre `.env`, `.env.*` e `.streamlit/secrets.toml` (commit `7d460f6`).
 * **Pronto para:** Reiniciar o Streamlit (`python -m streamlit run streamlit_app.py`) para uso ao vivo e, quando o usuário solicitar, realizar `git add .` + `git commit` (push manual pelo usuário).
