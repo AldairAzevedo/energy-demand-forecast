@@ -25,15 +25,16 @@ energy-demand-forecast/
 │   └── zenodo/               # Datasets da Competição Zenodo 2025
 ├── docs/                     # Documentação e enunciado (zenodo.pdf)
 ├── presentation/             # Apresentação em slides (PPTX e PDF)
+├── report/                   # Relatório acadêmico (DOCX e PDF) gerado por src/ui/report
 ├── results/                  # Figuras renderizadas em 300 DPI para publicação
 ├── rules/                    # Diretrizes obrigatórias de governança para IAs (SOLID, Clean Code, Git)
 ├── scripts/                  # Scripts utilitários de formatação e verificação de qualidade
 ├── src/
 │   ├── core/                 # Domínio: métricas, diagnóstico, tuning, ensemble, sequências 3D e esquema
 │   ├── pipelines/            # Carga cross-dataset, ZenodoPipeline, HyperparameterTuner, LSTM/TFT, Timestral e CLI
-│   ├── ui/                   # Dashboard Streamlit, Laboratório (Auto-Tuning + XAI) e gráficos Plotly
+│   ├── ui/                   # Dashboard Streamlit, Laboratório (Auto-Tuning + XAI), gráficos Plotly e relatório acadêmico (report/)
 │   └── utils/                # I/O atômico JSON, banco de experimentos (Schema 1.3.0) e leitura resiliente
-├── tests/                    # Suíte completa de testes unitários e de integração (36 testes)
+├── tests/                    # Suíte completa de testes unitários e de integração (44 testes)
 ├── streamlit_app.py          # Ponto de entrada para Streamlit Community Cloud
 ├── .flake8                   # Configuração do linter estático e complexidade Sonar
 ├── pyproject.toml            # Configuração unificada do Black, isort e pytest
@@ -102,6 +103,17 @@ python -m src.pipelines.cycle_manager --run-all
 # Verifica a integridade do JSON gerado
 python -m src.pipelines.cycle_manager --check
 ```
+
+### 4.3. Gerar o Relatório Acadêmico (DOCX e PDF)
+
+O relatório usa os resultados já salvos em `data/db/`, sem treinar novamente, e grava `report/Relatorio_PGENE585_Aldair_Azevedo.docx` e `.pdf`. Os dois arquivos estão na **Central de Downloads** do aplicativo. A conversão para PDF usa o LibreOffice, instalado uma vez no Dev Container:
+
+```bash
+sudo apt-get update && sudo apt-get install -y --no-install-recommends libreoffice-writer libreoffice-math fonts-liberation
+python -m src.ui.report
+```
+
+Se novos resultados contradisserem o texto (por exemplo, outro modelo com o menor RMSE), a geração para e informa qual afirmação revisar em `src/ui/report/`.
 
 ---
 

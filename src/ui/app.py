@@ -45,6 +45,8 @@ def _reload_workspace_modules() -> None:
 
 
 _RESULTS_FILENAME = "zenodo_forecast_results.json"
+_REPORT_NAME = "Relatorio_PGENE585_Aldair_Azevedo"
+_PDF_MIME = "application/pdf"
 
 
 @st.cache_data(max_entries=4)
@@ -90,23 +92,35 @@ def _render_sidebar_downloads(root_dir: str) -> None:
     """Renderiza a Central de Downloads sob demanda para evitar tráfego extra em cada clique."""
     st.markdown("---")
     st.markdown("**📥 Central de Downloads:**")
-    with st.expander("📦 Baixar Apresentação e Dados", expanded=False):
+    with st.expander("📦 Baixar Relatório, Apresentação e Dados", expanded=False):
         if not st.toggle(
             "🔓 Preparar arquivos para download",
             value=False,
             key="sidebar_load_downloads",
-            help="Carrega os arquivos (PDF, PPTX, XLSX e JSON) apenas quando necessário.",
+            help="Carrega os arquivos (PDF, DOCX, PPTX, XLSX e JSON) apenas quando necessário.",
         ):
             st.caption(
-                "Ative acima para liberar os downloads (~6 MB · PDF, PPTX, XLSX, JSON e MD)."
+                "Ative acima para liberar os downloads (~13 MB · PDF, DOCX, PPTX, XLSX, JSON e MD)."
             )
             return
 
         _render_download_item(
+            os.path.join(root_dir, "report", f"{_REPORT_NAME}.pdf"),
+            "📄 Relatório Final (PDF)",
+            f"{_REPORT_NAME}.pdf",
+            _PDF_MIME,
+        )
+        _render_download_item(
+            os.path.join(root_dir, "report", f"{_REPORT_NAME}.docx"),
+            "📝 Relatório Editável (DOCX)",
+            f"{_REPORT_NAME}.docx",
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        )
+        _render_download_item(
             os.path.join(root_dir, "presentation", "slides_apresentacao.pdf"),
             "📊 Slides da Apresentação (PDF)",
             "Apresentacao_PGENE585_Aldair_Azevedo.pdf",
-            "application/pdf",
+            _PDF_MIME,
         )
         _render_download_item(
             os.path.join(root_dir, "presentation", "slides_apresentacao.pptx"),
@@ -118,7 +132,7 @@ def _render_sidebar_downloads(root_dir: str) -> None:
             os.path.join(root_dir, "docs", "zenodo.pdf"),
             "📘 Enunciado Oficial Zenodo (PDF)",
             "zenodo_2025_competition.pdf",
-            "application/pdf",
+            _PDF_MIME,
         )
         _render_download_item(
             os.path.join(root_dir, "data", "zenodo", "data_v1.0.xlsx"),
