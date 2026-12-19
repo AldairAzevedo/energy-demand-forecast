@@ -19,6 +19,11 @@
 
 ## 🕒 2. Últimas Atividades Realizadas (Janela Deslizante: Últimas 3)
 
+### [Atividade 2] — Auditoria de Segredos & Blindagem do `.gitignore`
+* **Data:** 19/12/2026
+* **O que foi feito:** Auditoria (gitleaks + busca manual) dos 59 commits das branches `main` e `versao-completa-cmu-zenodo` no GitHub público: **0 segredos expostos**, nenhum `.env`/`secrets.toml` versionado e o Timestral baixado sem token. Adicionados `.env`, `.env.*` e `.streamlit/secrets.toml` ao `.gitignore` (preventivo, sem commit).
+* **Arquivos Chave:** `.gitignore`, `MEMORY.md`.
+
 ### [Atividade 0] — Integração Mistral Timestral (Zero-Shot + P10–P90) & Salto de Acurácia
 * **Data:** 14/12/2026
 * **O que foi feito:**
@@ -26,11 +31,7 @@
   - Mantidos todos os avanços anteriores: Tuning Temporal (`TimeSeriesSplit`), `Extra_Trees`, `Ensemble_Stacking` (`include_neural`), `LSTM`/`TFT`, XAI, `energy_mwh`, `sonar_check.py` e slides PPTX/PDF.
 * **Arquivos Chave:** `src/pipelines/timestral_model.py`, `src/core/parameter_schema.py`, `src/core/forecasting.py`, `src/ui/charts.py`, `src/ui/param_lab.py`, `tests/test_timestral.py`.
 
-### [Atividade -2] — Substituição de `.cursorrules` por `GEMINI.md` e Commit
-* **Data:** 06/12/2026
-* **O que foi feito:** Removido `.cursorrules`, adicionado `GEMINI.md` como guia de entrada para Gemini/Antigravity, e realizado `git add .` + `git commit` conforme solicitação do usuário (sem `git push`, respeitando a Regra 05).
-* **Arquivos Chave:** `GEMINI.md`, `.cursorrules` (removido), `MEMORY.md`.
-
+* *(Compactada)* [Atividade -2] — 06/12/2026: `.cursorrules` substituído por `GEMINI.md` + commit (`GEMINI.md`).
 * *(Compactada)* [Atividade -1] — 21/11/2026: Nome fixo `energy-demand-forecast` e Python 3.12 no Dev Container (`.devcontainer/devcontainer.json`).
 * *(Compactada)* [Atividade 1] — 14/11/2026: Cross-Dataset (`v1`, `v2`, `v4`), gráfico Ponto de Corte + Covariáveis (`src/core/forecasting.py`, `src/ui/*`).
 
@@ -38,4 +39,5 @@
 
 ## 🎯 3. Próximos Passos & Onde Parou
 * **Onde parou:** Slides oficiais UFAM/PPGEE (18 slides PPTX/PDF com brasão da UFAM, 3 cenários HD com Temperatura/Solar FV, Diagnóstico Visual e Speaker Notes), eixo X 24h no Plotly e sincronização das tabelas de Diagnóstico concluídos e validados (`36/36`).
+* **Segurança:** Auditoria de 19/12/2026 sem segredos expostos; `.gitignore` agora cobre `.env`, `.env.*` e `.streamlit/secrets.toml` (alteração ainda não commitada).
 * **Pronto para:** Reiniciar o Streamlit (`python -m streamlit run streamlit_app.py`) para uso ao vivo e, quando o usuário solicitar, realizar `git add .` + `git commit` (push manual pelo usuário).

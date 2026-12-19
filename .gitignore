@@ -34,3 +34,8 @@ Desktop.ini
 
 # Checkpoints pesados baixados sob demanda (Hugging Face)
 models/
+
+# Segredos e variáveis de ambiente (nunca versionar)
+.env
+.env.*
+.streamlit/secrets.toml
